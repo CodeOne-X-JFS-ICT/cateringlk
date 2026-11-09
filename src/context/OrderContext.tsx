@@ -10,6 +10,9 @@ export interface Product {
   price: number;
   portion: string;
   img: string;
+  takeaway_img?: string;
+  delivery_img?: string;
+  is_available?: boolean;
 }
 
 export interface CartItem extends Product {
@@ -139,6 +142,7 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
   }, [cart, orderType, verifiedLocation, deliveryZoneId, deliveryCoords, distanceKm, deliveryFee, isLocationVerified]);
 
   const addToCart = (product: Product) => {
+    if (product.is_available === false) return;
     setCart((prev) => {
       const existing = prev.find((item) => item.id === product.id);
       if (existing) {

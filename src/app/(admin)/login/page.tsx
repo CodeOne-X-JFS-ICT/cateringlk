@@ -32,6 +32,9 @@ function AdminLoginForm() {
         
         // Save to localStorage for API calls
         localStorage.setItem("admin_token", accessToken);
+        if (json.data?.user?.role) {
+          localStorage.setItem("admin_role", json.data.user.role);
+        }
         
         // Save to cookie for Next.js Middleware protection
         document.cookie = `admin_token=${accessToken}; path=/; max-age=86400; SameSite=Lax`;

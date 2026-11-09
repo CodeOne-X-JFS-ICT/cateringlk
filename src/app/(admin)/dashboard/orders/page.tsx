@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState, useCallback, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { apiGet, apiPatch, apiPost } from "@/lib/apiClient";
+import { apiGet, apiPatch, apiPost, apiDelete } from "@/lib/apiClient";
 import StatusBadge from "@/components/admin/StatusBadge";
 import SlideOver from "@/components/admin/SlideOver";
+import { getAdminRole } from "@/lib/authHelper";
 
 const ORDER_STATUSES = [
   "PENDING",
@@ -51,9 +52,12 @@ function OrdersContent() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [orderTypeFilter, setOrderTypeFilter] = useState("");
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [updating, setUpdating] = useState(false);
+  const [updatingPayment, setUpdatingPayment] = useState(false);
+  const [paymentFeedback, setPaymentFeedback] = useState<{ type: "success" | "error"; message: string } | null>(null);
 
   // Admin notes state inside SlideOver
   const [editingNotes, setEditingNotes] = useState("");
@@ -66,6 +70,14 @@ function OrdersContent() {
 
   // Print Slip Modal State
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+
+  // SuperAdmin-only permissions and delete state
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  useEffect(() => {
+    setIsSuperAdmin(getAdminRole() === "SUPER_ADMIN");
+  }, []);
 
   // Auto-refresh control
   const [autoPoll, _setAutoPoll] = useState(true);
@@ -82,6 +94,7 @@ function OrdersContent() {
         ...(search && { search }),
         ...(statusFilter && { status: statusFilter }),
         ...(orderTypeFilter && { order_type: orderTypeFilter }),
+        ...(paymentStatusFilter && { payment_status: paymentStatusFilter }),
       });
       const json = await apiGet(`/admin/orders?${params}`);
       setOrders(json.data || []);
@@ -91,7 +104,7 @@ function OrdersContent() {
     } finally {
       if (!isSilent) setLoading(false);
     }
-  }, [page, search, statusFilter, orderTypeFilter]);
+  }, [page, search, statusFilter, orderTypeFilter, paymentStatusFilter]);
 
   useEffect(() => {
     fetchOrders();
@@ -102,6 +115,7 @@ function OrdersContent() {
     setEditingNotes(order.admin_notes || "");
     setCustomerEmailInput(order.customer_email || "");
     setEmailFeedback(null);
+    setPaymentFeedback(null);
     setDetailLoading(true);
     try {
       const json = await apiGet(`/admin/orders/${order.id}`);
@@ -112,6 +126,31 @@ function OrdersContent() {
       // keep the list row data
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const handleUpdatePaymentStatus = async (orderId: number, newStatus: string) => {
+    setUpdatingPayment(true);
+    setPaymentFeedback(null);
+    try {
+      await apiPatch(`/admin/orders/${orderId}/payment-status`, {
+        payment_status: newStatus,
+      });
+      setSelected((prev: any) => (prev && prev.id === orderId ? { ...prev, payment_status: newStatus } : prev));
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, payment_status: newStatus } : o))
+      );
+      setPaymentFeedback({
+        type: "success",
+        message: `Takeaway payment status updated to ${newStatus === "PAID" ? "Paid" : "Pending"}.`,
+      });
+    } catch (err: any) {
+      setPaymentFeedback({
+        type: "error",
+        message: err.message || "Failed to update payment status.",
+      });
+    } finally {
+      setUpdatingPayment(false);
     }
   };
 
@@ -195,6 +234,31 @@ function OrdersContent() {
       alert("Failed to save note: " + e.message);
     } finally {
       setSavingNotes(false);
+    }
+  };
+
+  const handleDeleteOrder = async (orderId: number, orderRef: string) => {
+    if (!isSuperAdmin) {
+      alert("Only SuperAdmin accounts have permission to delete orders.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `⚠️ PERMANENT DELETE (SuperAdmin Action)\n\nAre you sure you want to permanently delete order "${orderRef}"?\n\nThis will remove the order and all its items from the database. This action cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(orderId);
+    try {
+      await apiDelete(`/admin/orders/${orderId}`);
+      if (selected && selected.id === orderId) {
+        setSelected(null);
+      }
+      await fetchOrders(true);
+    } catch (err: any) {
+      alert(err.message || "Failed to delete order");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -307,6 +371,19 @@ function OrdersContent() {
               </option>
             ))}
           </select>
+
+          <select
+            value={paymentStatusFilter}
+            onChange={(e) => {
+              setPaymentStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 sm:px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm focus:outline-none focus:border-[#E36727] transition-colors cursor-pointer"
+          >
+            <option value="">All Payment States</option>
+            <option value="PAID">Paid</option>
+            <option value="PENDING">Pending Payment</option>
+          </select>
         </div>
       </div>
 
@@ -359,9 +436,21 @@ function OrdersContent() {
                       <p className="font-extrabold text-sm text-slate-900 dark:text-white">
                         Rs. {Number(order.grand_total).toLocaleString()}
                       </p>
-                      <span className="text-[10px] text-slate-400 uppercase">
+                      <span className="text-[10px] text-slate-400 uppercase block">
                         {order.payment_method}
                       </span>
+                      {order.order_type === "TAKEAWAY" && (
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-bold mt-1 ${
+                            order.payment_status === "PAID"
+                              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800"
+                              : "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-300 dark:border-amber-800"
+                          }`}
+                        >
+                          <i className={order.payment_status === "PAID" ? "fa-solid fa-circle-check" : "fa-solid fa-clock"}></i>
+                          {order.payment_status === "PAID" ? "Paid" : "Pending Payment"}
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -390,6 +479,20 @@ function OrdersContent() {
                       <span className="text-[#E36727] font-bold text-xs">
                         Manage →
                       </span>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          disabled={deletingId === order.id}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteOrder(order.id, order.order_ref);
+                          }}
+                          title="Delete Order (SuperAdmin only)"
+                          className="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                        >
+                          <i className="fa-solid fa-trash-can text-[11px]"></i>
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -460,7 +563,27 @@ function OrdersContent() {
                         </div>
                       </td>
                       <td className="px-5 lg:px-6 py-4 text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {order.payment_method}
+                        <div className="font-bold text-slate-800 dark:text-slate-200">
+                          {order.payment_method}
+                        </div>
+                        {order.order_type === "TAKEAWAY" ? (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                order.payment_status === "PAID"
+                                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800"
+                                  : "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-300 dark:border-amber-800"
+                              }`}
+                            >
+                              <i className={order.payment_status === "PAID" ? "fa-solid fa-circle-check" : "fa-solid fa-clock"}></i>
+                              <span>{order.payment_status === "PAID" ? "Paid" : "Pending Payment"}</span>
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="mt-1 text-[10px] text-slate-400">
+                            {order.payment_status === "PAID" ? "Paid Online" : "On Delivery"}
+                          </div>
+                        )}
                       </td>
                       <td className="px-5 lg:px-6 py-4 font-bold text-slate-900 dark:text-white">
                         Rs. {Number(order.grand_total).toLocaleString()}
@@ -475,15 +598,31 @@ function OrdersContent() {
                         </div>
                       </td>
                       <td className="px-5 lg:px-6 py-4 text-right">
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openDetail(order);
-                          }}
-                          className="text-[#E36727] hover:underline text-xs font-bold cursor-pointer"
-                        >
-                          Manage →
-                        </button>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openDetail(order);
+                            }}
+                            className="text-[#E36727] hover:underline text-xs font-bold cursor-pointer"
+                          >
+                            Manage →
+                          </button>
+                          {isSuperAdmin && (
+                            <button
+                              type="button"
+                              disabled={deletingId === order.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteOrder(order.id, order.order_ref);
+                              }}
+                              title="Delete Order (SuperAdmin only)"
+                              className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 border border-transparent hover:border-red-200 dark:hover:border-red-900/40 transition-colors cursor-pointer disabled:opacity-40"
+                            >
+                              <i className="fa-solid fa-trash-can text-xs"></i>
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -674,6 +813,25 @@ function OrdersContent() {
                 </span>
               </div>
 
+              {selected.order_type === "TAKEAWAY" && (
+                <div className="flex items-center justify-between pt-1 text-xs">
+                  <span className="text-slate-500 font-semibold flex items-center gap-1.5">
+                    <i className="fa-solid fa-receipt text-[#E36727]"></i>
+                    <span>Payment Status:</span>
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                      selected.payment_status === "PAID"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-300 dark:border-amber-800"
+                    }`}
+                  >
+                    <i className={selected.payment_status === "PAID" ? "fa-solid fa-circle-check" : "fa-solid fa-clock"}></i>
+                    <span>{selected.payment_status === "PAID" ? "Paid" : "Pending Payment"}</span>
+                  </span>
+                </div>
+              )}
+
               {selected.delivery_address && (
                 <div className="flex gap-2 pt-1.5 border-t border-slate-200 dark:border-slate-700">
                   <i className="fa-solid fa-location-dot text-[#E36727] w-4 mt-0.5"></i>
@@ -749,6 +907,135 @@ function OrdersContent() {
               </div>
             </div>
 
+            {/* Takeaway Order Payment Status Management (Takeaway orders only) */}
+            {selected.order_type === "TAKEAWAY" && (
+              <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 space-y-3 text-xs shadow-xs">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-700/80">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-[#E36727]/10 text-[#E36727] flex items-center justify-center text-sm">
+                      <i className="fa-solid fa-money-check-dollar"></i>
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-slate-900 dark:text-white text-xs">
+                        Takeaway Payment Tracking
+                      </h4>
+                      <p className="text-[10px] text-slate-400">
+                        Method: <strong className="text-slate-700 dark:text-slate-300">{selected.payment_method}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
+                      selected.payment_status === "PAID"
+                        ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-300 dark:border-amber-800"
+                    }`}
+                  >
+                    <i className={selected.payment_status === "PAID" ? "fa-solid fa-circle-check" : "fa-solid fa-clock"}></i>
+                    <span>{selected.payment_status === "PAID" ? "Paid" : "Pending Payment"}</span>
+                  </span>
+                </div>
+
+                {/* WhatsApp Slip Verification Link for Online Transactions */}
+                {selected.payment_method === "Online Transaction" && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-2">
+                    <div className="flex items-start gap-2">
+                      <i className="fa-solid fa-circle-info text-amber-600 dark:text-amber-400 text-sm mt-0.5 shrink-0"></i>
+                      <p className="text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                        Customer placed takeaway order using <strong>Online Transaction</strong>. Initial status is <strong>Pending</strong>. Please check customer&apos;s transfer slip on WhatsApp and update payment status below.
+                      </p>
+                    </div>
+                    <div className="pt-1">
+                      <a
+                        href={`https://wa.me/${selected.customer_phone.replace(/\D/g, "")}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-all shadow-xs cursor-pointer"
+                      >
+                        <i className="fa-brands fa-whatsapp text-sm"></i>
+                        <span>Check Customer WhatsApp ({selected.customer_phone})</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                {selected.payment_method === "Card Payment" && (
+                  <div className="p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 flex items-center gap-2 text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">
+                    <i className="fa-solid fa-shield-check text-emerald-500 text-sm shrink-0"></i>
+                    <span>Paid directly through online card payment gateway upon order placement.</span>
+                  </div>
+                )}
+
+                {(selected.payment_method === "Cash on Collection" || selected.payment_method === "Pay on Outlet") && (
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-700/40 border border-slate-200 dark:border-slate-700 flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 font-medium">
+                    <i className="fa-solid fa-store text-[#E36727] text-sm shrink-0"></i>
+                    <span>Customer will settle payment at the outlet counter upon collection.</span>
+                  </div>
+                )}
+
+                {/* Manual Update Action Buttons */}
+                <div className="pt-1 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                      Manual Payment Status Action:
+                    </span>
+                    {updatingPayment && (
+                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                        <i className="fa-solid fa-spinner animate-spin"></i> Updating...
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={updatingPayment || selected.payment_status === "PAID"}
+                      onClick={() => handleUpdatePaymentStatus(selected.id, "PAID")}
+                      className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        selected.payment_status === "PAID"
+                          ? "bg-emerald-600 text-white shadow-xs cursor-default ring-1 ring-emerald-400"
+                          : "bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:hover:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-800"
+                      }`}
+                    >
+                      <i className="fa-solid fa-circle-check"></i>
+                      <span>Mark as Paid</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={updatingPayment || selected.payment_status === "PENDING"}
+                      onClick={() => handleUpdatePaymentStatus(selected.id, "PENDING")}
+                      className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        selected.payment_status === "PENDING"
+                          ? "bg-amber-600 text-white shadow-xs cursor-default ring-1 ring-amber-400"
+                          : "bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-300 dark:border-amber-800"
+                      }`}
+                    >
+                      <i className="fa-solid fa-clock"></i>
+                      <span>Mark as Pending</span>
+                    </button>
+                  </div>
+
+                  {paymentFeedback && (
+                    <div
+                      className={`p-2 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 ${
+                        paymentFeedback.type === "success"
+                          ? "bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800"
+                          : "bg-red-50 dark:bg-red-950/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-800"
+                      }`}
+                    >
+                      <i
+                        className={`fa-solid ${
+                          paymentFeedback.type === "success" ? "fa-circle-check" : "fa-circle-exclamation"
+                        }`}
+                      ></i>
+                      <span>{paymentFeedback.message}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Admin Internal Notes */}
             <div className="space-y-2">
               <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-widest">
@@ -777,34 +1064,13 @@ function OrdersContent() {
                 Order Status Action
               </label>
 
-              {/* Next Step Primary Button */}
-              {getNextStatus(selected.status, selected.order_type) && (
-                <button
-                  disabled={updating}
-                  onClick={() =>
-                    advanceStatus(
-                      selected.id,
-                      getNextStatus(selected.status, selected.order_type)!
-                    )
-                  }
-                  className="w-full py-3 sm:py-3.5 bg-[#E36727] hover:bg-amber-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-md disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <i className="fa-solid fa-arrow-right"></i>
-                  <span>
-                    {updating
-                      ? "Updating Status..."
-                      : `Advance: Mark as ${getNextStatus(selected.status, selected.order_type)?.replace(/_/g, " ")}`}
-                  </span>
-                </button>
-              )}
-
-              {/* Manual Override Status Selector */}
-              <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center pt-1">
+              {/* Status Selector Dropdown & Cancel Action */}
+              <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
                 <select
                   value={selected.status}
                   onChange={(e) => advanceStatus(selected.id, e.target.value)}
                   disabled={updating}
-                  className="flex-1 text-xs py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold cursor-pointer"
+                  className="flex-1 text-xs py-2.5 px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white font-bold cursor-pointer focus:outline-none focus:border-[#E36727]"
                 >
                   {ORDER_STATUSES.map((st) => (
                     <option key={st} value={st}>
@@ -821,12 +1087,32 @@ function OrdersContent() {
                         advanceStatus(selected.id, "CANCELLED");
                       }
                     }}
-                    className="py-2 px-3 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 rounded-xl border border-red-200 dark:border-red-900 transition-all cursor-pointer text-center"
+                    className="py-2.5 px-3 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-950/30 rounded-xl border border-red-200 dark:border-red-900 transition-all cursor-pointer text-center"
                   >
                     Cancel Order
                   </button>
                 )}
               </div>
+
+              {/* SuperAdmin-only Permanent Delete Action */}
+              {isSuperAdmin && (
+                <div className="pt-3 mt-3 border-t border-red-200/60 dark:border-red-900/40">
+                  <button
+                    type="button"
+                    disabled={deletingId === selected.id || updating}
+                    onClick={() => handleDeleteOrder(selected.id, selected.order_ref)}
+                    className="w-full py-2.5 px-3 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-extrabold text-xs uppercase tracking-wider rounded-xl transition-all shadow-sm hover:shadow-md disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <i className="fa-solid fa-trash-can text-xs"></i>
+                    <span>
+                      {deletingId === selected.id ? "Deleting Order..." : "Delete Order (SuperAdmin Only)"}
+                    </span>
+                  </button>
+                  <p className="text-[10px] text-slate-400 dark:text-slate-500 text-center mt-1">
+                    Permanently delete this order and its items from the database
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -901,7 +1187,10 @@ function OrdersContent() {
               </div>
               <div className="flex justify-between text-[10px]">
                 <span>PAYMENT:</span>
-                <span>{selected.payment_method}</span>
+                <span>
+                  {selected.payment_method}
+                  {selected.order_type === "TAKEAWAY" ? ` (${selected.payment_status || "PENDING"})` : ""}
+                </span>
               </div>
             </div>
 

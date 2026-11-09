@@ -65,6 +65,11 @@ export default function CartDrawer() {
                           {item.portion}
                         </span>
                       )}
+                      {item.is_available === false && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                          Out of Stock
+                        </span>
+                      )}
                     </div>
                     <div className="text-slate-500 dark:text-slate-400 text-[11px]">
                       LKR {item.price.toLocaleString()} x {item.qty}
@@ -108,14 +113,30 @@ export default function CartDrawer() {
             </span>
           </div>
 
-          <Link
-            href="/checkout"
-            onClick={() => setIsCartDrawerOpen(false)}
-            className={`butn-dark font-condensed w-full py-3.5 bg-[#aa8453] hover:bg-[#987242] text-white font-medium text-[14px] leading-normal uppercase tracking-[3px] rounded-2xl shadow-md transition-all cursor-pointer text-center block ${cart.length === 0 ? "pointer-events-none opacity-50" : ""
+          {cart.some((i) => i.is_available === false) ? (
+            <div className="space-y-2">
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold text-center flex items-center justify-center gap-1.5">
+                <i className="fa-solid fa-triangle-exclamation"></i>
+                <span>Item in basket is Out of Stock</span>
+              </div>
+              <button
+                disabled
+                className="w-full py-3.5 bg-slate-300 dark:bg-slate-700 text-slate-500 font-medium text-[13px] uppercase tracking-[2px] rounded-2xl cursor-not-allowed text-center block"
+              >
+                Checkout Blocked
+              </button>
+            </div>
+          ) : (
+            <Link
+              href="/checkout"
+              onClick={() => setIsCartDrawerOpen(false)}
+              className={`butn-dark font-condensed w-full py-3.5 bg-[#aa8453] hover:bg-[#987242] text-white font-medium text-[14px] leading-normal uppercase tracking-[3px] rounded-2xl shadow-md transition-all cursor-pointer text-center block ${
+                cart.length === 0 ? "pointer-events-none opacity-50" : ""
               }`}
-          >
-            Proceed to Checkout <i className="fa-solid fa-arrow-right ml-1"></i>
-          </Link>
+            >
+              Proceed to Checkout <i className="fa-solid fa-arrow-right ml-1"></i>
+            </Link>
+          )}
         </div>
       </div>
     </div>

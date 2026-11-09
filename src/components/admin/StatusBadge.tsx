@@ -23,6 +23,7 @@ const STATUS_MAP: Record<string, StatusConfig> = {
   REJECTED:       { label: "Rejected",       className: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border border-red-200 dark:border-red-700/50" },
 
   // Payment Statuses
+  PAID:           { label: "Paid",           className: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/50" },
   UNPAID:         { label: "Unpaid",         className: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border border-red-200 dark:border-red-700/50" },
   PARTIALLY_PAID: { label: "Advance Paid",   className: "bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300 border border-purple-200 dark:border-purple-700/50" },
   FULLY_PAID:     { label: "Fully Settled",  className: "bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300 border border-teal-200 dark:border-teal-700/50" },

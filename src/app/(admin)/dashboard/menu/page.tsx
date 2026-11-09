@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { apiGet, apiPost, apiPut, apiDelete } from "@/lib/apiClient";
+import { apiGet, apiPost, apiPut, apiDelete, apiUpload } from "@/lib/apiClient";
 import Modal from "@/components/admin/Modal";
+import { getProductImageUrl } from "@/lib/imageHelper";
 
 type ActiveTab = "products" | "tiers" | "addons";
 
@@ -42,6 +43,49 @@ export default function MenuPage() {
 }
 
 /* ─── Products Tab ─────────────────────────── */
+type ImageVariationTab = "plated" | "takeaway" | "delivery";
+
+const VARIATION_CONFIG: Record<
+  ImageVariationTab,
+  {
+    title: string;
+    slideNum: string;
+    icon: string;
+    badge: string;
+    desc: string;
+    defaultFallback: string;
+    fieldName: "image_url" | "takeaway_image_url" | "delivery_image_url";
+  }
+> = {
+  plated: {
+    title: "Plated Meal",
+    slideNum: "Slide 1 of 3",
+    icon: "fa-utensils",
+    badge: "🍽️ Plated Dish",
+    desc: "Freshly prepared food presentation for this portion.",
+    defaultFallback: "http://localhost:5050/productimg/default-food.svg",
+    fieldName: "image_url",
+  },
+  takeaway: {
+    title: "Takeaway Pack",
+    slideNum: "Slide 2 of 3",
+    icon: "fa-bag-shopping",
+    badge: "🛍️ Takeaway Packaging",
+    desc: "Counter pick-up container / packet packaging photo.",
+    defaultFallback: "http://localhost:5050/productimg/takeaway-pack.svg",
+    fieldName: "takeaway_image_url",
+  },
+  delivery: {
+    title: "Delivery Box",
+    slideNum: "Slide 3 of 3",
+    icon: "fa-box",
+    badge: "📦 Delivery Packaging",
+    desc: "Insulated 6km courier thermal delivery box photo.",
+    defaultFallback: "http://localhost:5050/productimg/delivery-box.svg",
+    fieldName: "delivery_image_url",
+  },
+};
+
 function ProductsTab() {
   const [categories, setCategories] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -58,9 +102,30 @@ function ProductsTab() {
     category_id: "",
     portion_label: "",
     image_url: "",
+    takeaway_image_url: "",
+    delivery_image_url: "",
     is_available: true,
     sync_all_portions: true,
   });
+
+  // 3-Variation real image upload states
+  const [activeImageTab, setActiveImageTab] = useState<ImageVariationTab>("plated");
+  const [stagedFiles, setStagedFiles] = useState<{
+    plated: File | null;
+    takeaway: File | null;
+    delivery: File | null;
+  }>({ plated: null, takeaway: null, delivery: null });
+  const [previews, setPreviews] = useState<{
+    plated: string | null;
+    takeaway: string | null;
+    delivery: string | null;
+  }>({ plated: null, takeaway: null, delivery: null });
+  const [isDraggingVar, setIsDraggingVar] = useState<ImageVariationTab | null>(null);
+  const [showUrlInputs, setShowUrlInputs] = useState<{
+    plated: boolean;
+    takeaway: boolean;
+    delivery: boolean;
+  }>({ plated: false, takeaway: false, delivery: false });
 
   // Dedicated Description Edit Modal state
   const [descModalProduct, setDescModalProduct] = useState<any | null>(null);
@@ -83,8 +148,58 @@ function ProductsTab() {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  const handleVariationFileSelect = (tab: ImageVariationTab, e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      alert("File is too large. Maximum image size is 10MB.");
+      return;
+    }
+    setStagedFiles((prev) => ({ ...prev, [tab]: file }));
+    setPreviews((prev) => ({ ...prev, [tab]: URL.createObjectURL(file) }));
+  };
+
+  const handleVariationDrop = (tab: ImageVariationTab, e: React.DragEvent<HTMLLabelElement>) => {
+    e.preventDefault();
+    setIsDraggingVar(null);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      alert("Please upload a valid image file (PNG, JPG, WEBP).");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      alert("File is too large. Maximum image size is 10MB.");
+      return;
+    }
+    setStagedFiles((prev) => ({ ...prev, [tab]: file }));
+    setPreviews((prev) => ({ ...prev, [tab]: URL.createObjectURL(file) }));
+  };
+
+  const handleRemoveVariationImage = (tab: ImageVariationTab) => {
+    setStagedFiles((prev) => ({ ...prev, [tab]: null }));
+    if (tab === "plated") {
+      setPreviews((prev) => ({ ...prev, plated: null }));
+      setForm((prev) => ({ ...prev, image_url: "" }));
+    } else if (tab === "takeaway") {
+      setPreviews((prev) => ({ ...prev, takeaway: "http://localhost:5050/productimg/takeaway-pack.svg" }));
+      setForm((prev) => ({ ...prev, takeaway_image_url: "/productimg/takeaway-pack.svg" }));
+    } else {
+      setPreviews((prev) => ({ ...prev, delivery: "http://localhost:5050/productimg/delivery-box.svg" }));
+      setForm((prev) => ({ ...prev, delivery_image_url: "/productimg/delivery-box.svg" }));
+    }
+  };
+
   const openCreate = () => {
     setEditing(null);
+    setStagedFiles({ plated: null, takeaway: null, delivery: null });
+    setPreviews({
+      plated: null,
+      takeaway: "http://localhost:5050/productimg/takeaway-pack.svg",
+      delivery: "http://localhost:5050/productimg/delivery-box.svg",
+    });
+    setActiveImageTab("plated");
+    setShowUrlInputs({ plated: false, takeaway: false, delivery: false });
     setForm({
       name: "",
       description: "",
@@ -92,6 +207,8 @@ function ProductsTab() {
       category_id: "",
       portion_label: "",
       image_url: "",
+      takeaway_image_url: "/productimg/takeaway-pack.svg",
+      delivery_image_url: "/productimg/delivery-box.svg",
       is_available: true,
       sync_all_portions: true,
     });
@@ -100,6 +217,18 @@ function ProductsTab() {
 
   const openEdit = (p: any) => {
     setEditing(p);
+    setStagedFiles({ plated: null, takeaway: null, delivery: null });
+    const platedPrev = p.image_url ? getProductImageUrl(p.image_url) : null;
+    const takeawayPrev = p.takeaway_image_url ? getProductImageUrl(p.takeaway_image_url) : "http://localhost:5050/productimg/takeaway-pack.svg";
+    const deliveryPrev = p.delivery_image_url ? getProductImageUrl(p.delivery_image_url) : "http://localhost:5050/productimg/delivery-box.svg";
+
+    setPreviews({
+      plated: platedPrev,
+      takeaway: takeawayPrev,
+      delivery: deliveryPrev,
+    });
+    setActiveImageTab("plated");
+    setShowUrlInputs({ plated: false, takeaway: false, delivery: false });
     setForm({
       name: p.name,
       description: p.description || "",
@@ -107,6 +236,8 @@ function ProductsTab() {
       category_id: p.category_id,
       portion_label: p.portion_label || "",
       image_url: p.image_url || "",
+      takeaway_image_url: p.takeaway_image_url || "/productimg/takeaway-pack.svg",
+      delivery_image_url: p.delivery_image_url || "/productimg/delivery-box.svg",
       is_available: p.is_available,
       sync_all_portions: true,
     });
@@ -162,25 +293,107 @@ function ProductsTab() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      let finalImageUrl = form.image_url ? form.image_url.trim() : null;
+      let finalTakeawayUrl = form.takeaway_image_url ? form.takeaway_image_url.trim() : "/productimg/takeaway-pack.svg";
+      let finalDeliveryUrl = form.delivery_image_url ? form.delivery_image_url.trim() : "/productimg/delivery-box.svg";
+
+      // 1. Upload plated meal photo if staged
+      if (stagedFiles.plated) {
+        const formData = new FormData();
+        formData.append("image", stagedFiles.plated);
+        formData.append("name", form.name);
+        if (form.category_id) {
+          formData.append("category_id", form.category_id.toString());
+        }
+        const uploadRes = await apiUpload("/admin/products/upload-image", formData);
+        if (uploadRes && uploadRes.data && uploadRes.data.image_url) {
+          finalImageUrl = uploadRes.data.image_url;
+        }
+      } else if (!previews.plated) {
+        finalImageUrl = null;
+      }
+
+      // 2. Upload takeaway packaging photo if staged
+      if (stagedFiles.takeaway) {
+        const formData = new FormData();
+        formData.append("image", stagedFiles.takeaway);
+        formData.append("name", `${form.name}-takeaway`);
+        if (form.category_id) {
+          formData.append("category_id", form.category_id.toString());
+        }
+        const uploadRes = await apiUpload("/admin/products/upload-image", formData);
+        if (uploadRes && uploadRes.data && uploadRes.data.image_url) {
+          finalTakeawayUrl = uploadRes.data.image_url;
+        }
+      }
+
+      // 3. Upload delivery box photo if staged
+      if (stagedFiles.delivery) {
+        const formData = new FormData();
+        formData.append("image", stagedFiles.delivery);
+        formData.append("name", `${form.name}-delivery`);
+        if (form.category_id) {
+          formData.append("category_id", form.category_id.toString());
+        }
+        const uploadRes = await apiUpload("/admin/products/upload-image", formData);
+        if (uploadRes && uploadRes.data && uploadRes.data.image_url) {
+          finalDeliveryUrl = uploadRes.data.image_url;
+        }
+      }
+
       const payload = {
-        ...form,
-        description: form.description.trim(),
+        name: form.name.trim(),
+        description: form.description ? form.description.trim() : null,
         price: parseFloat(form.price),
-        category_id: parseInt(form.category_id),
+        category_id: parseInt(form.category_id, 10),
+        portion_label: form.portion_label ? form.portion_label.trim() : null,
+        image_url: finalImageUrl,
+        takeaway_image_url: finalTakeawayUrl,
+        delivery_image_url: finalDeliveryUrl,
+        is_available: form.is_available,
+        sync_all_portions: Boolean(form.sync_all_portions),
       };
+
       if (editing) await apiPut(`/admin/products/${editing.id}`, payload);
       else await apiPost("/admin/products", payload);
+
       setShowModal(false);
+      setStagedFiles({ plated: null, takeaway: null, delivery: null });
       fetchData();
-    } catch (e: any) { alert(e.message); } finally { setSubmitting(false); }
+    } catch (e: any) {
+      alert(e.message || "Failed to save product");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const toggleAvailable = async (p: any) => {
+  const toggleAvailable = async (p: any, syncAll = false) => {
     setToggling(p.id);
     try {
-      await apiPut(`/admin/products/${p.id}`, { is_available: !p.is_available });
+      const newStatus = !p.is_available;
+      await apiPut(`/admin/products/${p.id}`, {
+        is_available: newStatus,
+        sync_all_portions: syncAll,
+      });
+
+      // Update in local FE state immediately for instant feedback
+      setProducts((prev) =>
+        prev.map((item) => {
+          if (syncAll && item.name === p.name && item.category_id === p.category_id) {
+            return { ...item, is_available: newStatus };
+          }
+          if (item.id === p.id) {
+            return { ...item, is_available: newStatus };
+          }
+          return item;
+        })
+      );
       fetchData();
-    } catch { } finally { setToggling(null); }
+    } catch (e: any) {
+      alert(e.message || "Failed to toggle stock status");
+    } finally {
+      setToggling(null);
+    }
   };
 
   if (loading) return <div className="flex justify-center py-24"><div className="animate-spin rounded-full h-10 w-10 border-b-2 border-[#E36727]"></div></div>;
@@ -237,66 +450,163 @@ function ProductsTab() {
               </h3>
             </div>
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {catProducts.map((p) => (
-                <div key={p.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-3.5 sm:py-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
-                  <div className="flex items-start gap-3 sm:gap-3.5 flex-1 min-w-0">
-                    {p.image_url ? (
-                      <img src={p.image_url} alt={p.name} className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover flex-shrink-0 bg-slate-100 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60" />
-                    ) : (
-                      <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-amber-500/10 text-[#E36727] flex items-center justify-center flex-shrink-0 text-sm sm:text-base font-bold">
-                        <i className="fa-solid fa-bowl-food"></i>
-                      </div>
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                        <p className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm">{p.name}</p>
-                        {p.portion_label && (
-                          <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-500/10 text-[#E36727] border border-amber-500/20">
-                            {p.portion_label}
+              {catProducts.map((p) => {
+                const isInStock = p.is_available !== false;
+                return (
+                  <div
+                    key={p.id}
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 px-4 sm:px-6 py-3.5 sm:py-4 transition-colors ${
+                      isInStock
+                        ? "hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                        : "bg-rose-50/20 dark:bg-rose-950/10 hover:bg-rose-50/30 dark:hover:bg-rose-950/20"
+                    }`}
+                  >
+                    <div className="flex items-start gap-3 sm:gap-3.5 flex-1 min-w-0">
+                      {p.image_url ? (
+                        <div className="relative shrink-0">
+                          <img
+                            src={getProductImageUrl(p.image_url)}
+                            alt={p.name}
+                            onError={(e) => {
+                              e.currentTarget.src = "http://localhost:5050/productimg/default-food.svg";
+                            }}
+                            className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover bg-slate-100 dark:bg-slate-800 border transition-all ${
+                              isInStock
+                                ? "border-slate-200/60 dark:border-slate-700/60"
+                                : "border-rose-400/50 grayscale-60 opacity-70"
+                            }`}
+                          />
+                          {!isInStock && (
+                            <span
+                              className="absolute -top-1 -right-1 w-3.5 h-3.5 bg-rose-500 rounded-full border-2 border-white dark:border-slate-900 shadow-xs flex items-center justify-center text-[7px] text-white font-black"
+                              title="Out of Stock"
+                            >
+                              ✕
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div
+                          className={`w-11 h-11 sm:w-12 sm:h-12 rounded-xl flex items-center justify-center flex-shrink-0 text-sm sm:text-base font-bold ${
+                            isInStock
+                              ? "bg-amber-500/10 text-[#E36727]"
+                              : "bg-rose-500/10 text-rose-500"
+                          }`}
+                        >
+                          <i className="fa-solid fa-bowl-food"></i>
+                        </div>
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                          <p
+                            className={`font-bold text-xs sm:text-sm ${
+                              isInStock
+                                ? "text-slate-900 dark:text-white"
+                                : "text-slate-600 dark:text-slate-400 line-through"
+                            }`}
+                          >
+                            {p.name}
+                          </p>
+                          {p.portion_label && (
+                            <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-500/10 text-[#E36727] border border-amber-500/20">
+                              {p.portion_label}
+                            </span>
+                          )}
+                          {!isInStock && (
+                            <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                              Out of Stock
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 sm:mt-1 leading-relaxed">
+                          {p.description ? (
+                            p.description
+                          ) : (
+                            <span className="text-slate-400 dark:text-slate-500 italic">No description set</span>
+                          )}
+                        </p>
+                        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">3 Slides:</span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50" title="Plated dish photo">
+                            🍽️ Plated
                           </span>
-                        )}
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50" title="Takeaway counter packaging photo">
+                            🛍️ Takeaway
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/50 dark:border-slate-700/50" title="6km express delivery box photo">
+                            📦 Delivery Box
+                          </span>
+                        </div>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5 sm:mt-1 leading-relaxed">
-                        {p.description ? (
-                          p.description
-                        ) : (
-                          <span className="text-slate-400 dark:text-slate-500 italic">No description set</span>
-                        )}
-                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800/60">
+                      <p className="font-extrabold text-[#E36727] text-xs sm:text-sm whitespace-nowrap">Rs. {Number(p.price).toLocaleString()}</p>
+                      
+                      {/* Option to change description */}
+                      <button
+                        type="button"
+                        onClick={() => openDescModal(p)}
+                        className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-[#E36727] bg-[#E36727]/10 hover:bg-[#E36727]/20 border border-[#E36727]/25 transition-all cursor-pointer whitespace-nowrap active:scale-95"
+                        title="Change description"
+                      >
+                        <i className="fa-solid fa-align-left text-xs"></i>
+                        <span>Description</span>
+                      </button>
+
+                      {/* In Stock / Out of Stock Interactive Controls */}
+                      <div className="flex items-center gap-1">
+                        <button
+                          disabled={toggling === p.id}
+                          onClick={() => toggleAvailable(p, false)}
+                          title={isInStock ? "Currently In Stock. Click to mark this portion Out of Stock." : "Currently Out of Stock. Click to mark In Stock."}
+                          className={`text-xs font-bold px-3 py-1.5 rounded-xl transition-all cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 shadow-2xs active:scale-95 border ${
+                            isInStock
+                              ? "text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30"
+                              : "text-rose-700 dark:text-rose-300 bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/30"
+                          }`}
+                        >
+                          {toggling === p.id ? (
+                            <>
+                              <i className="fa-solid fa-spinner fa-spin text-[10px]"></i>
+                              <span>Updating...</span>
+                            </>
+                          ) : isInStock ? (
+                            <>
+                              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                              <span>In Stock</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="w-2 h-2 rounded-full bg-rose-500"></span>
+                              <span>Out of Stock</span>
+                            </>
+                          )}
+                        </button>
+
+                        {/* Quick action: Sync availability to all portions of this dish */}
+                        <button
+                          type="button"
+                          disabled={toggling === p.id}
+                          onClick={() => toggleAvailable(p, true)}
+                          title={`Toggle In/Out of Stock for ALL portions of "${p.name}"`}
+                          className="w-7 h-7 rounded-xl flex items-center justify-center text-[10px] font-bold text-slate-400 hover:text-[#E36727] hover:bg-amber-500/10 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer shrink-0"
+                        >
+                          <i className="fa-solid fa-arrows-rotate text-[10px]"></i>
+                        </button>
+                      </div>
+
+                      <button
+                        onClick={() => openEdit(p)}
+                        title="Edit Product Details"
+                        className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold text-slate-400 hover:text-[#E36727] hover:bg-amber-500/10 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer shrink-0"
+                      >
+                        <i className="fa-solid fa-pen-to-square"></i>
+                      </button>
                     </div>
                   </div>
-
-                  <div className="flex flex-wrap sm:flex-nowrap items-center justify-between sm:justify-end gap-2 sm:gap-3 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800/60">
-                    <p className="font-extrabold text-[#E36727] text-xs sm:text-sm whitespace-nowrap">Rs. {Number(p.price).toLocaleString()}</p>
-                    
-                    {/* Option to change description */}
-                    <button
-                      type="button"
-                      onClick={() => openDescModal(p)}
-                      className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-bold text-[#E36727] bg-[#E36727]/10 hover:bg-[#E36727]/20 border border-[#E36727]/25 transition-all cursor-pointer whitespace-nowrap active:scale-95"
-                      title="Change description"
-                    >
-                      <i className="fa-solid fa-align-left text-xs"></i>
-                      <span>Description</span>
-                    </button>
-
-                    <button
-                      disabled={toggling === p.id}
-                      onClick={() => toggleAvailable(p)}
-                      className={`text-xs font-bold px-2.5 sm:px-3 py-1.5 rounded-xl transition-colors cursor-pointer whitespace-nowrap ${p.is_available ? "text-emerald-600 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-900/20" : "text-red-600 bg-red-50 hover:bg-red-100 dark:bg-red-900/20"}`}
-                    >
-                      {toggling === p.id ? "..." : p.is_available ? "In Stock" : "Out of Stock"}
-                    </button>
-                    <button
-                      onClick={() => openEdit(p)}
-                      title="Edit Product Details"
-                      className="w-8 h-8 rounded-xl flex items-center justify-center text-xs font-bold text-slate-400 hover:text-[#E36727] hover:bg-amber-500/10 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer shrink-0"
-                    >
-                      <i className="fa-solid fa-pen-to-square"></i>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
@@ -313,8 +623,11 @@ function ProductsTab() {
             <div className="flex items-center gap-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60">
               {descModalProduct.image_url ? (
                 <img
-                  src={descModalProduct.image_url}
+                  src={getProductImageUrl(descModalProduct.image_url)}
                   alt={descModalProduct.name}
+                  onError={(e) => {
+                    e.currentTarget.src = "http://localhost:5050/productimg/default-food.svg";
+                  }}
                   className="w-12 h-12 rounded-xl object-cover"
                 />
               ) : (
@@ -431,12 +744,310 @@ function ProductsTab() {
               <input value={form.portion_label} onChange={(e) => setForm({ ...form, portion_label: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:border-[#E36727] transition-colors" placeholder="e.g. Per Packet" />
             </div>
           </div>
-          <div>
-            <label className="block text-sm font-bold text-slate-700 dark:text-slate-300 mb-1.5">Image URL</label>
-            <input value={form.image_url} onChange={(e) => setForm({ ...form, image_url: e.target.value })} className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm focus:outline-none focus:border-[#E36727] transition-colors" placeholder="https://..." />
+          {/* 3-Variation Image Slider Showcase */}
+          <div className="space-y-3 pt-1">
+            <div className="flex items-center justify-between">
+              <div>
+                <label className="block text-sm font-bold text-slate-700 dark:text-slate-300">
+                  Portion Image Variations (3-Slide Showcase)
+                </label>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Upload real images for each variation shown in the 3-image portion slider.
+                </p>
+              </div>
+              <span className="text-[10px] font-semibold text-slate-400 bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">
+                PNG, JPG, WEBP (Max 10MB)
+              </span>
+            </div>
+
+            {/* Variation Switcher Tabs */}
+            <div className="grid grid-cols-3 gap-2 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60">
+              {(["plated", "takeaway", "delivery"] as ImageVariationTab[]).map((tabKey) => {
+                const cfg = VARIATION_CONFIG[tabKey];
+                const isActive = activeImageTab === tabKey;
+                const isStaged = !!stagedFiles[tabKey];
+                const hasPreview = !!previews[tabKey];
+
+                return (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    onClick={() => setActiveImageTab(tabKey)}
+                    className={`flex flex-col items-center justify-center py-2 px-2 rounded-xl text-center transition-all cursor-pointer relative ${
+                      isActive
+                        ? "bg-white dark:bg-slate-900 text-[#E36727] shadow-sm border border-slate-200/80 dark:border-slate-700 font-bold"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 text-xs">
+                      <i className={`fa-solid ${cfg.icon}`}></i>
+                      <span className="truncate">{cfg.title}</span>
+                    </div>
+                    <div className="flex items-center gap-1 mt-0.5">
+                      <span className="text-[9px] text-slate-400 dark:text-slate-500 uppercase tracking-wider font-extrabold">
+                        {cfg.slideNum}
+                      </span>
+                      {isStaged ? (
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" title="Staged to upload" />
+                      ) : hasPreview ? (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" title="Active" />
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Active Variation Image Uploader & Preview Box */}
+            {(() => {
+              const activeCfg = VARIATION_CONFIG[activeImageTab];
+              const activePreview = previews[activeImageTab];
+              const activeStaged = stagedFiles[activeImageTab];
+              const currentUrl =
+                activeImageTab === "plated"
+                  ? form.image_url
+                  : activeImageTab === "takeaway"
+                  ? form.takeaway_image_url
+                  : form.delivery_image_url;
+
+              return (
+                <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        {activeCfg.badge}
+                      </span>
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-amber-500/10 text-[#E36727] border border-amber-500/20">
+                        {activeCfg.slideNum}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-slate-400 truncate max-w-[200px] sm:max-w-xs">{activeCfg.desc}</span>
+                  </div>
+
+                  {activePreview ? (
+                    <div className="relative group rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-3">
+                      <div className="flex items-center gap-4">
+                        <div className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700/80 shrink-0 shadow-sm">
+                          <img
+                            src={activePreview}
+                            alt={form.name || activeCfg.title}
+                            onError={(e) => {
+                              e.currentTarget.src = activeCfg.defaultFallback;
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                          {activeStaged && (
+                            <span className="absolute bottom-1 left-1 right-1 bg-amber-500 text-slate-950 font-black text-[9px] uppercase tracking-wider text-center py-0.5 rounded shadow">
+                              Staged
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0 space-y-2">
+                          <div>
+                            <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                              {activeStaged
+                                ? activeStaged.name
+                                : currentUrl
+                                ? currentUrl.split("/").pop()
+                                : "Default Packaging Image"}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              {activeStaged
+                                ? `${(activeStaged.size / 1024).toFixed(1)} KB (Ready to upload)`
+                                : "Active variation image"}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <label className="px-3 py-1.5 bg-[#E36727] hover:bg-amber-600 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-all inline-flex items-center gap-1.5">
+                              <i className="fa-solid fa-cloud-arrow-up text-[11px]"></i>
+                              <span>Upload New Photo</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => handleVariationFileSelect(activeImageTab, e)}
+                              />
+                            </label>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveVariationImage(activeImageTab)}
+                              className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 dark:text-rose-300 font-bold text-xs rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer border border-rose-200/60 dark:border-rose-900/40"
+                            >
+                              <i className="fa-solid fa-rotate-left text-[11px]"></i>
+                              <span>{activeImageTab === "plated" ? "Remove" : "Reset Default"}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <label
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setIsDraggingVar(activeImageTab);
+                      }}
+                      onDragLeave={() => setIsDraggingVar(null)}
+                      onDrop={(e) => handleVariationDrop(activeImageTab, e)}
+                      className={`flex flex-col items-center justify-center p-6 border-2 border-dashed rounded-2xl cursor-pointer transition-all ${
+                        isDraggingVar === activeImageTab
+                          ? "border-[#E36727] bg-amber-500/10 scale-[1.01]"
+                          : "border-slate-300 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 hover:border-[#E36727] hover:bg-amber-500/5"
+                      }`}
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-[#E36727] flex items-center justify-center text-xl mb-2.5">
+                        <i className={`fa-solid ${activeCfg.icon}`}></i>
+                      </div>
+                      <p className="text-sm font-bold text-slate-800 dark:text-slate-200 text-center">
+                        Click to upload real {activeCfg.title.toLowerCase()}
+                      </p>
+                      <p className="text-xs text-slate-400 text-center mt-0.5">
+                        or drag &amp; drop file here
+                      </p>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleVariationFileSelect(activeImageTab, e)}
+                      />
+                    </label>
+                  )}
+
+                  {/* Custom URL Toggle for this variation */}
+                  <div className="flex justify-between items-center pt-1 text-[11px]">
+                    <span className="text-slate-400 truncate max-w-[200px]">
+                      Path: <code className="text-slate-600 dark:text-slate-300 font-mono text-[10px]">{currentUrl || "None"}</code>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShowUrlInputs((prev) => ({
+                          ...prev,
+                          [activeImageTab]: !prev[activeImageTab],
+                        }))
+                      }
+                      className="font-semibold text-slate-400 hover:text-[#E36727] transition-colors cursor-pointer shrink-0"
+                    >
+                      {showUrlInputs[activeImageTab] ? "Hide URL input" : "Or enter custom URL"}
+                    </button>
+                  </div>
+
+                  {showUrlInputs[activeImageTab] && (
+                    <div className="animate-in fade-in duration-200">
+                      <input
+                        value={currentUrl || ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (activeImageTab === "plated") setForm({ ...form, image_url: val });
+                          else if (activeImageTab === "takeaway") setForm({ ...form, takeaway_image_url: val });
+                          else setForm({ ...form, delivery_image_url: val });
+
+                          if (val) {
+                            setPreviews((prev) => ({
+                              ...prev,
+                              [activeImageTab]: getProductImageUrl(val),
+                            }));
+                            setStagedFiles((prev) => ({ ...prev, [activeImageTab]: null }));
+                          }
+                        }}
+                        className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:border-[#E36727] transition-colors"
+                        placeholder="https://... or /productimg/..."
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Mini Slider Preview Strip showing all 3 slides */}
+            <div className="p-2.5 rounded-2xl bg-slate-100/70 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Customer Slider Preview (3 Variations)
+                </span>
+                <span className="text-[10px] text-slate-400">Click any slide to edit</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(["plated", "takeaway", "delivery"] as ImageVariationTab[]).map((tabKey, idx) => {
+                  const cfg = VARIATION_CONFIG[tabKey];
+                  const isCurrent = activeImageTab === tabKey;
+                  const prev = previews[tabKey];
+
+                  return (
+                    <button
+                      key={tabKey}
+                      type="button"
+                      onClick={() => setActiveImageTab(tabKey)}
+                      className={`relative rounded-xl overflow-hidden border p-1 text-left transition-all cursor-pointer ${
+                        isCurrent
+                          ? "border-[#E36727] ring-2 ring-[#E36727]/30 bg-white dark:bg-slate-900"
+                          : "border-slate-200 dark:border-slate-700 hover:border-slate-400 bg-slate-50 dark:bg-slate-900/50"
+                      }`}
+                    >
+                      <div className="relative aspect-video w-full rounded-lg overflow-hidden bg-slate-200 dark:bg-slate-800">
+                        <img
+                          src={prev || cfg.defaultFallback}
+                          alt={cfg.title}
+                          onError={(e) => {
+                            e.currentTarget.src = cfg.defaultFallback;
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute top-1 left-1 bg-black/70 backdrop-blur-xs text-white text-[8px] font-black px-1.5 py-0.5 rounded">
+                          Slide {idx + 1}
+                        </span>
+                      </div>
+                      <div className="mt-1 px-1">
+                        <p className="text-[10px] font-bold text-slate-800 dark:text-slate-200 truncate">
+                          {cfg.title}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
+          {/* Stock Availability Toggle in Modal */}
+          <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                  Stock Availability
+                </span>
+                <span
+                  className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${
+                    form.is_available
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                      : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30"
+                  }`}
+                >
+                  {form.is_available ? "In Stock" : "Out of Stock"}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {form.is_available
+                  ? "This dish portion is active and can be ordered by customers."
+                  : "Marked Out of Stock. Customers cannot add this portion to their basket."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, is_available: !prev.is_available }))}
+              className={`px-3.5 py-2 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-all shadow-xs ${
+                form.is_available
+                  ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                  : "bg-rose-600 hover:bg-rose-700 text-white"
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${form.is_available ? "bg-white" : "bg-white"}`}></span>
+              <span>{form.is_available ? "In Stock" : "Out of Stock"}</span>
+            </button>
+          </div>
+
           {editing && (
-            <div className="p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40">
+            <div className="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40">
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
                   type="checkbox"
@@ -445,9 +1056,9 @@ function ProductsTab() {
                   className="mt-0.5 rounded text-[#E36727] focus:ring-[#E36727] w-4 h-4 cursor-pointer"
                 />
                 <div className="text-xs text-slate-700 dark:text-slate-300">
-                  <span className="font-bold">Sync description across all portions of &quot;{form.name || "this item"}&quot;</span>
+                  <span className="font-bold">Sync stock status, images &amp; description across all portions of &quot;{form.name || "this item"}&quot;</span>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Update all portion sizes of this dish with the new description in the database.
+                    Update all portion sizes of this dish (Regular, Double, Large, Extra Large) with the same availability, photos, and description in the database.
                   </p>
                 </div>
               </label>

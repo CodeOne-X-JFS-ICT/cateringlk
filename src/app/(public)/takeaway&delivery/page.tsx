@@ -4,6 +4,8 @@ import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useOrder } from "@/context/OrderContext";
 import MapPinPicker, { calculateDistanceKm, MAX_DELIVERY_RADIUS_KM } from "@/components/MapPinPicker";
+import { getProductImageUrl } from "@/lib/imageHelper";
+import ProductImageSlider from "@/components/ProductImageSlider";
 
 interface DeliveryZoneData {
   id: number;
@@ -20,6 +22,8 @@ interface ProductItemData {
   price: number;
   portion_label: string;
   image_url: string;
+  takeaway_image_url?: string;
+  delivery_image_url?: string;
   is_available: boolean;
 }
 
@@ -593,47 +597,71 @@ export default function RestaurantPage() {
                       </div>
 
                       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        {featuredDishes.map((dish) => (
-                          <div
-                            key={dish.id}
-                            className="rounded-3xl bg-[#FFFBF8] dark:bg-[#1a1614] border border-slate-200 dark:border-white/10 overflow-hidden shadow-sm hover:border-[#E36727] transition-all flex flex-col justify-between"
-                          >
-                            <div className="relative h-44 overflow-hidden bg-slate-100 dark:bg-black/20">
-                              <img
-                                src={dish.image_url}
-                                alt={dish.name}
-                                className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                        {featuredDishes.map((dish) => {
+                          const isInStock = dish.is_available !== false;
+                          return (
+                            <div
+                              key={dish.id}
+                              className={`rounded-3xl bg-[#FFFBF8] dark:bg-[#1a1614] border overflow-hidden shadow-sm transition-all flex flex-col justify-between ${
+                                isInStock
+                                  ? "border-slate-200 dark:border-white/10 hover:border-[#E36727]"
+                                  : "border-rose-300/40 dark:border-rose-900/30"
+                              }`}
+                            >
+                              {/* Image Slider for Portion & Packaging Variations */}
+                              <ProductImageSlider
+                                dishName={dish.name}
+                                portionLabel={dish.portion_label || "Regular"}
+                                platedImage={dish.image_url}
+                                takeawayImage={dish.takeaway_image_url}
+                                deliveryImage={dish.delivery_image_url}
+                                isOutOfStock={!isInStock}
+                                className="relative h-44 overflow-hidden"
                               />
-                              <span className="absolute top-3 left-3 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-extrabold text-amber-400">
-                                {dish.portion_label || "Regular"}
-                              </span>
-                            </div>
 
-                            <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
-                              <div>
-                                <h4 className="font-serif font-bold text-base text-slate-900 dark:text-white">
-                                  {dish.name}
-                                </h4>
-                                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
-                                  {dish.description}
-                                </p>
-                              </div>
+                              <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
+                                <div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <h4 className="font-serif font-bold text-base text-slate-900 dark:text-white">
+                                      {dish.name}
+                                    </h4>
+                                    {!isInStock && (
+                                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 shrink-0">
+                                        Sold Out
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                                    {dish.description}
+                                  </p>
+                                </div>
 
-                              <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-white/5">
-                                <span className="font-serif text-lg font-extrabold text-[#E36727]">
-                                  Rs. {Number(dish.price).toLocaleString()}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={startTakeawayOrder}
-                                  className="px-3.5 py-1.5 bg-[#E36727] hover:bg-amber-600 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-all"
-                                >
-                                  Order
-                                </button>
+                                <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-white/5">
+                                  <span className={`font-serif text-lg font-extrabold ${isInStock ? "text-[#E36727]" : "text-slate-400"}`}>
+                                    Rs. {Number(dish.price).toLocaleString()}
+                                  </span>
+                                  {isInStock ? (
+                                    <button
+                                      type="button"
+                                      onClick={startTakeawayOrder}
+                                      className="px-3.5 py-1.5 bg-[#E36727] hover:bg-amber-600 text-white font-bold text-xs rounded-xl shadow-xs cursor-pointer transition-all"
+                                    >
+                                      Order
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled
+                                      className="px-3.5 py-1.5 bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold text-xs rounded-xl cursor-not-allowed border border-slate-300/40 dark:border-slate-700/40"
+                                    >
+                                      Out of Stock
+                                    </button>
+                                  )}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}
