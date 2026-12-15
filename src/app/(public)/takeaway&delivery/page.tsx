@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useOrder } from "@/context/OrderContext";
-import MapPinPicker, { calculateDistanceKm, MAX_DELIVERY_RADIUS_KM } from "@/components/MapPinPicker";
+import { calculateDistanceKm, MAX_DELIVERY_RADIUS_KM, findZoneCoordinates } from "@/components/MapPinPicker";
 import { getProductImageUrl } from "@/lib/imageHelper";
 
 interface DeliveryZoneData {
@@ -46,6 +46,7 @@ export default function RestaurantPage() {
     setDeliveryCoords,
     distanceKm: _distanceKm,
     setDistanceKm,
+    setTransportLevel,
     setDeliveryZoneId,
     setDeliveryFee,
   } = useOrder();
@@ -165,8 +166,12 @@ export default function RestaurantPage() {
         setVerifiedLocation(data.city_name);
         setIsLocationVerified(true);
         setDeliveryZoneId(data.id);
-        setDeliveryFee(parseFloat(data.delivery_fee));
-        setDistanceKm(parseFloat(data.distance_km));
+        const distVal = parseFloat(data.distance_km);
+        setDistanceKm(distVal);
+        const zoneCoords = findZoneCoordinates(data.city_name);
+        if (zoneCoords) {
+          setDeliveryCoords({ lat: zoneCoords[0], lng: zoneCoords[1] });
+        }
         setDeliveryResultMsg(
           <div className="flex items-start gap-2.5 text-emerald-600 dark:text-emerald-400 font-bold">
             <i className="fa-solid fa-circle-check text-base mt-0.5 shrink-0"></i>
@@ -175,7 +180,7 @@ export default function RestaurantPage() {
                 Great News! <strong>&quot;{data.city_name.toUpperCase()}&quot;</strong> is within our 6km express delivery radius ({data.distance_km}km from Hub).
               </div>
               <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                Estimated delivery: {data.estimated_delivery_mins} mins • Delivery Fee: Rs. {Number(data.delivery_fee).toLocaleString()}
+                Estimated delivery: {data.estimated_delivery_mins || 25} mins
               </div>
             </div>
           </div>
@@ -183,7 +188,6 @@ export default function RestaurantPage() {
       } else {
         setIsLocationVerified(false);
         setDeliveryZoneId(null);
-        setDeliveryFee(0);
         setDeliveryResultMsg(
           <div className="flex items-start gap-2.5 text-red-600 dark:text-red-400 font-bold">
             <i className="fa-solid fa-circle-xmark text-base mt-0.5 shrink-0"></i>
@@ -208,104 +212,12 @@ export default function RestaurantPage() {
     }
   };
 
-  /* MAP PIN LOCATION SELECTOR HANDLER */
-  const handleMapLocationSelect = async (
-    formattedAddr: string,
-    lat: number,
-    lng: number,
-    mapsUrl: string,
-    isEligible: boolean,
-    dist: number
-  ) => {
-    setDeliveryCoords({ lat, lng });
-    setDistanceKm(dist);
-
-    if (!isEligible) {
-      setIsLocationVerified(false);
-      setDeliveryZoneId(null);
-      setDeliveryFee(0);
-      setDeliveryResultMsg(
-        <div className="flex items-start gap-2.5 text-red-600 dark:text-red-400 font-bold">
-          <i className="fa-solid fa-circle-xmark text-base mt-0.5 shrink-0"></i>
-          <div>
-            <div className="uppercase tracking-wide">You are in out of 6km radius, Delivery unavailable</div>
-            <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-              Pinned location is <strong>{dist.toFixed(2)} km</strong> from Handapangoda Hub (Limit: 6.0 km). Express delivery is unavailable. Please select Takeaway or pin within the dashed circle.
-            </div>
-          </div>
-        </div>
-      );
-      return;
-    }
-
-    // Within 6km - check backend for nearest delivery zone and fee
-    setIsCheckingZone(true);
-    try {
-      const res = await fetch("http://localhost:5050/api/public/delivery-zones/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ lat, lng }),
-      });
-      const json = await res.json();
-      if (json.success && json.data?.eligible) {
-        const data = json.data;
-        const locName = data.city_name || "Handapangoda Hub Zone";
-        setVerifiedLocation(locName);
-        setIsLocationVerified(true);
-        setDeliveryZoneId(data.id || 1);
-        setDeliveryFee(parseFloat(data.delivery_fee || 250));
-        setDeliveryResultMsg(
-          <div className="flex items-start gap-2.5 text-emerald-600 dark:text-emerald-400 font-bold">
-            <i className="fa-solid fa-circle-check text-base mt-0.5 shrink-0"></i>
-            <div>
-              <div>
-                GPS Location Verified: <strong>&quot;{locName.toUpperCase()}&quot;</strong> is inside 6km delivery radius ({dist.toFixed(2)} km from Hub).
-              </div>
-              <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                Estimated delivery: {data.estimated_delivery_mins || 25} mins • Delivery Fee: Rs. {Number(data.delivery_fee).toLocaleString()} • Doorstep: {formattedAddr.split("(")[0]}
-              </div>
-            </div>
-          </div>
-        );
-      } else {
-        setIsLocationVerified(false);
-        setDeliveryZoneId(null);
-        setDeliveryFee(0);
-        setDeliveryResultMsg(
-          <div className="flex items-start gap-2.5 text-red-600 dark:text-red-400 font-bold">
-            <i className="fa-solid fa-circle-xmark text-base mt-0.5 shrink-0"></i>
-            <div>
-              <div className="uppercase tracking-wide">You are in out of 6km radius, Delivery unavailable</div>
-              <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
-                Location ({dist.toFixed(2)} km) is outside our 6km express delivery limit. Please select Takeaway instead.
-              </div>
-            </div>
-          </div>
-        );
-      }
-    } catch {
-      setVerifiedLocation("Handapangoda Hub Zone");
-      setIsLocationVerified(true);
-      setDeliveryFee(250);
-      setDeliveryResultMsg(
-        <div className="flex items-start gap-2.5 text-emerald-600 dark:text-emerald-400 font-bold">
-          <i className="fa-solid fa-circle-check text-base mt-0.5 shrink-0"></i>
-          <span>
-            GPS Location Verified ({dist.toFixed(2)} km from Hub): Inside 6km express delivery radius.
-          </span>
-        </div>
-      );
-    } finally {
-      setIsCheckingZone(false);
-    }
-  };
-
   /* REAL BROWSER GPS AUTO-DETECTION */
   const handleUseCurrentLocation = () => {
     if (!navigator.geolocation) {
       showAlertNotice(
         "Geolocation Not Supported",
-        "Geolocation is not supported by your browser. Please select your suburb from the list or pin on the map."
+        "Geolocation is not supported by your browser. Please select your suburb from the list above."
       );
       return;
     }
@@ -345,7 +257,7 @@ export default function RestaurantPage() {
           return;
         }
 
-        // Within 6km - reverse geocode & check backend
+        // Within 6km - reverse geocode & verify eligibility
         let cleanAddr = `GPS (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
         try {
           const revRes = await fetch(
@@ -356,14 +268,30 @@ export default function RestaurantPage() {
           if (revJson.display_name) cleanAddr = revJson.display_name;
         } catch { }
 
-        await handleMapLocationSelect(cleanAddr, lat, lng, "", true, dist);
+        const locName = cleanAddr.split(",")[0] || "Handapangoda Hub Delivery Zone";
+        setVerifiedLocation(locName);
+        setIsLocationVerified(true);
+        setDeliveryResultMsg(
+          <div className="flex items-start gap-2.5 text-emerald-600 dark:text-emerald-400 font-bold">
+            <i className="fa-solid fa-circle-check text-base mt-0.5 shrink-0"></i>
+            <div>
+              <div>
+                Great News! Your current location is within our 6km express delivery radius ({dist.toFixed(1)} km from Hub).
+              </div>
+              <div className="text-[11px] font-normal text-slate-500 dark:text-slate-400 mt-0.5">
+                Estimated delivery: 25-35 mins • Doorstep: {cleanAddr.split("(")[0]}
+              </div>
+            </div>
+          </div>
+        );
+        setIsCheckingZone(false);
       },
       (err) => {
         console.warn("GPS error:", err);
         setIsCheckingZone(false);
         setDeliveryResultMsg(
           <span className="text-amber-600 dark:text-amber-400 font-semibold">
-            <i className="fa-solid fa-triangle-exclamation mr-1"></i> Unable to access GPS. Please allow location permissions or pin directly on the map.
+            <i className="fa-solid fa-triangle-exclamation mr-1"></i> Unable to access GPS. Please allow location permissions or select your suburb from the dropdown list.
           </span>
         );
       },
@@ -601,11 +529,10 @@ export default function RestaurantPage() {
                           return (
                             <div
                               key={dish.id}
-                              className={`rounded-3xl bg-[#FFFBF8] dark:bg-[#1a1614] border overflow-hidden shadow-sm transition-all flex flex-col justify-between ${
-                                isInStock
-                                  ? "border-slate-200 dark:border-white/10 hover:border-[#E36727]"
-                                  : "border-rose-300/40 dark:border-rose-900/30"
-                              }`}
+                              className={`rounded-3xl bg-[#FFFBF8] dark:bg-[#1a1614] border overflow-hidden shadow-sm transition-all flex flex-col justify-between ${isInStock
+                                ? "border-slate-200 dark:border-white/10 hover:border-[#E36727]"
+                                : "border-rose-300/40 dark:border-rose-900/30"
+                                }`}
                             >
                               {/* Product Image */}
                               <div className="relative h-44 overflow-hidden bg-slate-900">
@@ -717,108 +644,114 @@ export default function RestaurantPage() {
                     </p>
                   </div>
 
-                  {/* Interactive Location Eligibility Checker & Map Simulation */}
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                  {/* Interactive Location Eligibility Checker */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
                     {/* Search & Checker Inputs (Left) */}
-                    <div className="lg:col-span-5 bg-[#FBEAD9] dark:bg-[#1a1614] border border-amber-200 dark:border-amber-200/40 p-6 sm:p-8 rounded-3xl space-y-5 shadow-lg">
-                      <label className="block text-xs font-extrabold text-amber-500 uppercase tracking-wider">
-                        Check Delivery Eligibility in Your Suburb
-                      </label>
+                    <div className="lg:col-span-6 bg-[#FBEAD9] dark:bg-[#1a1614] border border-amber-200 dark:border-amber-200/40 p-6 sm:p-8 rounded-3xl space-y-5 shadow-lg flex flex-col justify-between">
+                      <div className="space-y-4">
+                        <label className="block text-xs font-extrabold text-amber-500 uppercase tracking-wider">
+                          Check Delivery Eligibility in Your Suburb
+                        </label>
 
-                      <div className="space-y-3">
-                        {/* City Dropdown from Backend Delivery Zones */}
-                        <div>
-                          <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
-                            Select Suburb / City (Live Zones)
-                          </label>
-                          <select
-                            value={selectedCity}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSelectedCity(val);
-                              setInputCity("");
-                              const matchedZone = deliveryZones.find((z) => z.city_name === val);
-                              if (matchedZone) {
-                                setVerifiedLocation(matchedZone.city_name);
-                                setIsLocationVerified(true);
-                                setDeliveryZoneId(matchedZone.id);
-                                setDeliveryFee(parseFloat(matchedZone.delivery_fee as any));
-                                setDeliveryResultMsg(
-                                  <span className="text-emerald-500 dark:text-emerald-400 font-bold">
-                                    <i className="fa-solid fa-circle-check mr-1"></i> Selected:{" "}
-                                    <strong>&quot;{matchedZone.city_name.toUpperCase()}&quot;</strong> ({matchedZone.distance_km}km from Hub). Estimated delivery: {matchedZone.estimated_delivery_mins} mins. Delivery Fee: Rs. {Number(matchedZone.delivery_fee).toLocaleString()}.
-                                  </span>
-                                );
-                              } else {
-                                setIsLocationVerified(false);
-                                setDeliveryZoneId(null);
-                                setDeliveryFee(0);
-                                setDeliveryResultMsg(
-                                  <span className="text-slate-500">
-                                    <i className="fa-solid fa-circle-info text-amber-500 mr-1"></i> Select a city
-                                    above or use GPS to verify if your location is within the 6km express radius.
-                                  </span>
-                                );
-                              }
-                            }}
-                            className="w-full bg-slate-100 dark:bg-[#26201d] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white font-bold focus:outline-none focus:border-[#E36727] cursor-pointer"
-                          >
-                            <option value="">-- Choose Suburb near Handapangoda --</option>
-                            {deliveryZones.map((zone) => (
-                              <option key={zone.id} value={zone.city_name}>
-                                {zone.city_name} ({zone.distance_km}km — Est. {zone.estimated_delivery_mins} mins)
-                              </option>
-                            ))}
-                          </select>
-                        </div>
+                        <div className="space-y-3">
+                          {/* City Dropdown from Backend Delivery Zones */}
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">
+                              Select Suburb / City (Within 6km)
+                            </label>
+                            <select
+                              value={selectedCity}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSelectedCity(val);
+                                setInputCity("");
+                                const matchedZone = deliveryZones.find((z) => z.city_name === val);
+                                if (matchedZone) {
+                                  setVerifiedLocation(matchedZone.city_name);
+                                  setIsLocationVerified(true);
+                                  setDeliveryZoneId(matchedZone.id);
+                                  const distVal = parseFloat(matchedZone.distance_km as any);
+                                  setDistanceKm(distVal);
+                                  const zoneCoords = findZoneCoordinates(matchedZone.city_name);
+                                  if (zoneCoords) {
+                                    setDeliveryCoords({ lat: zoneCoords[0], lng: zoneCoords[1] });
+                                  }
+                                  setDeliveryResultMsg(
+                                    <span className="text-emerald-500 dark:text-emerald-400 font-bold">
+                                      <i className="fa-solid fa-circle-check mr-1"></i> Selected:{" "}
+                                      <strong>&quot;{matchedZone.city_name.toUpperCase()}&quot;</strong> ({matchedZone.distance_km}km from Hub). Estimated delivery: {matchedZone.estimated_delivery_mins} mins.
+                                    </span>
+                                  );
+                                } else {
+                                  setIsLocationVerified(false);
+                                  setDeliveryZoneId(null);
+                                  setDeliveryResultMsg(
+                                    <span className="text-slate-500">
+                                      <i className="fa-solid fa-circle-info text-amber-500 mr-1"></i> Select a city
+                                      above or use GPS to verify if your location is within the 6km express radius.
+                                    </span>
+                                  );
+                                }
+                              }}
+                              className="w-full bg-slate-100 dark:bg-[#26201d] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white font-bold focus:outline-none focus:border-[#E36727] cursor-pointer"
+                            >
+                              <option value="">-- Choose Suburb near Handapangoda --</option>
+                              {deliveryZones.map((zone) => (
+                                <option key={zone.id} value={zone.city_name}>
+                                  {zone.city_name} ({zone.distance_km}km — Est. {zone.estimated_delivery_mins} mins)
+                                </option>
+                              ))}
+                            </select>
+                          </div>
 
-                        {/* Manual City Input */}
-                        <div className="flex gap-2">
-                          <input
-                            type="text"
-                            value={inputCity}
-                            onChange={(e) => {
-                              setInputCity(e.target.value);
-                              setSelectedCity("");
-                            }}
-                            placeholder="Or type suburb name e.g. Padukka, Horana, Meepe..."
-                            className="w-full bg-slate-100 dark:bg-[#26201d] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#E36727] font-medium"
-                          />
+                          {/* Manual City Input */}
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={inputCity}
+                              onChange={(e) => {
+                                setInputCity(e.target.value);
+                                setSelectedCity("");
+                              }}
+                              placeholder="Or type suburb name e.g. Padukka, Horana, Meepe..."
+                              className="w-full bg-slate-100 dark:bg-[#26201d] border border-slate-200 dark:border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#E36727] font-medium"
+                            />
+                            <button
+                              type="button"
+                              onClick={checkDeliveryLocation}
+                              disabled={isCheckingZone}
+                              className="px-5 py-2.5 bg-[#E36727] hover:bg-amber-600 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl transition-all cursor-pointer shrink-0"
+                            >
+                              {isCheckingZone ? "Checking..." : "Verify"}
+                            </button>
+                          </div>
+
+                          {/* Use My Current Location Button */}
                           <button
                             type="button"
-                            onClick={checkDeliveryLocation}
+                            onClick={handleUseCurrentLocation}
                             disabled={isCheckingZone}
-                            className="px-5 py-2.5 bg-[#E36727] hover:bg-amber-600 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl transition-all cursor-pointer shrink-0"
+                            className="w-full py-2.5 bg-slate-200 dark:bg-[#26201d] border border-slate-300 dark:border-white/10 hover:border-[#E36727] text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
                           >
-                            {isCheckingZone ? "Checking..." : "Verify"}
+                            <i className={`fa-solid fa-location-crosshairs text-[#E36727] ${isCheckingZone ? "animate-spin" : ""}`}></i>
+                            <span>{isCheckingZone ? "Detecting GPS Location..." : "Use My Current GPS Location"}</span>
                           </button>
                         </div>
 
-                        {/* Use My Current Location Button */}
-                        <button
-                          type="button"
-                          onClick={handleUseCurrentLocation}
-                          disabled={isCheckingZone}
-                          className="w-full py-2.5 bg-slate-200 dark:bg-[#26201d] border border-slate-300 dark:border-white/10 hover:border-[#E36727] text-slate-800 dark:text-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
-                        >
-                          <i className={`fa-solid fa-location-crosshairs text-[#E36727] ${isCheckingZone ? "animate-spin" : ""}`}></i>
-                          <span>{isCheckingZone ? "Detecting GPS Location..." : "Use My Current GPS Location"}</span>
-                        </button>
+                        {/* Result Feedback Box */}
+                        <div className="p-4 rounded-2xl bg-slate-100 dark:bg-[#26201d] border border-slate-200 dark:border-white/10 text-xs font-semibold min-h-[50px] flex items-center">
+                          {deliveryResultMsg}
+                        </div>
                       </div>
 
-                      {/* Result Feedback Box */}
-                      <div className="p-4 rounded-2xl bg-slate-100 dark:bg-[#26201d] border border-slate-200 dark:border-white/10 text-xs font-semibold min-h-[50px] flex items-center">
-                        {deliveryResultMsg}
-                      </div>
-
-                      {/* Action Button: Activated when verified */}
+                      {/* Action Button: Activated only when verified within 6km */}
                       <button
                         type="button"
                         disabled={!isLocationVerified}
                         onClick={startDeliveryOrder}
-                        className={`w-full py-3.5 font-extrabold text-xs uppercase tracking-wider rounded-2xl transition-all shadow-md ${isLocationVerified
+                        className={`w-full py-3.5 font-extrabold text-xs uppercase tracking-wider rounded-2xl transition-all shadow-md mt-4 ${isLocationVerified
                           ? "bg-[#E36727] hover:bg-amber-600 text-white cursor-pointer shadow-lg transform hover:scale-[1.01]"
-                          : "bg-slate-400 text-white opacity-60 cursor-not-allowed"
+                          : "bg-slate-300 dark:bg-slate-800 text-slate-400 dark:text-slate-500 opacity-60 cursor-not-allowed"
                           }`}
                       >
                         {isLocationVerified
@@ -827,14 +760,29 @@ export default function RestaurantPage() {
                       </button>
                     </div>
 
-                    {/* Interactive Map Canvas with 6km Radius (Right) */}
-                    <div className="lg:col-span-7 bg-[#FFFBF8] dark:bg-[#1a1614] border border-slate-200 dark:border-white/10 rounded-3xl p-5 shadow-xl">
-                      <MapPinPicker
-                        zoneName={verifiedLocation}
-                        initialLat={deliveryCoords?.lat}
-                        initialLng={deliveryCoords?.lng}
-                        onLocationSelect={handleMapLocationSelect}
-                      />
+                    {/* Delivery Information & Hub Area Overview (Right) */}
+                    <div className="lg:col-span-6 bg-[#FFFBF8] dark:bg-[#1a1614] border border-amber-500/30 rounded-3xl p-6 sm:p-8 space-y-6 shadow-xl flex flex-col justify-between">
+                      <div className="space-y-4">
+                        <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#E36727]/10 text-[#E36727] text-xs font-bold border border-[#E36727]/20">
+                          <i className="fa-solid fa-motorcycle"></i>
+                          <span>6km Express Radius Delivery</span>
+                        </div>
+
+                        <h3 className="font-serif text-2xl font-normal uppercase text-slate-900 dark:text-white">
+                          Hot & Fresh to Your Doorstep
+                        </h3>
+
+                        <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                          To guarantee that all meal ranges reach your doorstep steaming hot, crisp, and fresh from our kitchen, express delivery is strictly reserved for locations within our <strong>6.0 km radius</strong> from the Handapangoda Hub. Delivery charges are calculated transparently by real road distance within 10 km.
+                        </p>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-[#FBEAD9] dark:bg-[#26201d] border border-amber-300/40 text-xs flex items-center gap-3">
+                        <i className="fa-solid fa-circle-check text-[#E36727] text-lg shrink-0"></i>
+                        <span className="text-slate-700 dark:text-slate-300 font-medium">
+                          Select your suburb above or click <strong>Use My Current GPS Location</strong> to verify eligibility and unlock the delivery portal!
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>

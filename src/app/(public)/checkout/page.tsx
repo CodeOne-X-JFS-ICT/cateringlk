@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useOrder } from "@/context/OrderContext";
-import MapPinPicker from "@/components/MapPinPicker";
+import MapPinPicker, { calculateDistanceKm, findZoneCoordinates } from "@/components/MapPinPicker";
 
 const TAKEAWAY_PAYMENT_OPTIONS = [
   { label: "Cash on Collection", code: "Cash on Collection", icon: "fa-solid fa-money-bill-wave" },
@@ -27,7 +27,12 @@ export default function CheckoutPage() {
     setOrderType,
     verifiedLocation,
     deliveryZoneId,
+    deliveryCoords,
+    distanceKm: contextDistanceKm,
+    transportLevel,
+    setTransportLevel,
     deliveryFee: contextDeliveryFee,
+    setDeliveryFee,
     clearCart,
   } = useOrder();
 
@@ -37,9 +42,38 @@ export default function CheckoutPage() {
   const [timeSlot, setTimeSlot] = useState("ASAP (30-40 mins)");
   const [address, setAddress] = useState("");
   const [specialInstructions, setSpecialInstructions] = useState("");
-  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [distanceFromHub, setDistanceFromHub] = useState<number | null>(null);
-  const [isOutOfRadius, setIsOutOfRadius] = useState<boolean>(false);
+  const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(() => {
+    if (deliveryCoords) return deliveryCoords;
+    const defaultCoords = findZoneCoordinates(verifiedLocation);
+    return defaultCoords ? { lat: defaultCoords[0], lng: defaultCoords[1] } : null;
+  });
+  const [distanceFromHub, setDistanceFromHub] = useState<number | null>(contextDistanceKm || null);
+  const [isOutOfRadius, setIsOutOfRadius] = useState<boolean>(() => {
+    if (deliveryCoords) {
+      return calculateDistanceKm(deliveryCoords.lat, deliveryCoords.lng) > 6.0;
+    }
+    if (contextDistanceKm !== null && contextDistanceKm !== undefined) {
+      return contextDistanceKm > 6.0;
+    }
+    const defaultCoords = findZoneCoordinates(verifiedLocation);
+    if (defaultCoords) {
+      return calculateDistanceKm(defaultCoords[0], defaultCoords[1]) > 6.0;
+    }
+    return false;
+  });
+
+  useEffect(() => {
+    if (deliveryCoords) {
+      setUserCoords((prev) => {
+        if (!prev || prev.lat !== deliveryCoords.lat || prev.lng !== deliveryCoords.lng) {
+          return deliveryCoords;
+        }
+        return prev;
+      });
+      const straight = calculateDistanceKm(deliveryCoords.lat, deliveryCoords.lng);
+      setIsOutOfRadius(straight > 6.0);
+    }
+  }, [deliveryCoords]);
 
   const paymentOptions =
     orderType === "takeaway" ? TAKEAWAY_PAYMENT_OPTIONS : DELIVERY_PAYMENT_OPTIONS;
@@ -453,10 +487,16 @@ export default function CheckoutPage() {
                     zoneName={verifiedLocation}
                     initialLat={userCoords?.lat}
                     initialLng={userCoords?.lng}
-                    onLocationSelect={(formattedAddr, lat, lng, mapsUrl, isEligible, dist) => {
+                    onLocationSelect={(formattedAddr, lat, lng, mapsUrl, isEligible, dist, tLevel, tFee) => {
                       setUserCoords({ lat, lng });
                       setDistanceFromHub(dist);
                       setIsOutOfRadius(!isEligible);
+                      if (tLevel) {
+                        setTransportLevel(tLevel);
+                      }
+                      if (tFee !== undefined) {
+                        setDeliveryFee(tFee);
+                      }
                       if (isEligible) {
                         setAddress(formattedAddr);
                         if (errorMsg === "You are in out of 6km radius, Delivery unavailable") {
@@ -646,17 +686,29 @@ export default function CheckoutPage() {
               </div>
               <div className="flex justify-between text-slate-500 dark:text-slate-400">
                 <span>Delivery Fee:</span>
-                <span
-                  className={
-                    orderType === "delivery"
-                      ? "font-bold text-[#E36727]"
-                      : "font-bold text-emerald-500"
-                  }
-                >
-                  {orderType === "delivery"
-                    ? `LKR ${deliveryFee.toLocaleString()} (${verifiedLocation})`
-                    : "LKR 0 (Free Pick-up)"}
-                </span>
+                <div className="text-right">
+                  <span
+                    className={
+                      orderType === "delivery"
+                        ? "font-bold text-[#E36727]"
+                        : "font-bold text-emerald-500"
+                    }
+                  >
+                    {orderType === "delivery"
+                      ? `LKR ${deliveryFee.toLocaleString()}`
+                      : "LKR 0 (Free Pick-up)"}
+                  </span>
+                  {orderType === "delivery" && (
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium mt-0.5">
+                      {transportLevel ? <span>{transportLevel}</span> : <span>Transport Level Fee</span>}
+                      {distanceFromHub !== null && distanceFromHub !== undefined ? (
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          {" "}• {distanceFromHub.toFixed(1)} km real road distance
+                        </span>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
               </div>
               <div className="flex justify-between text-sm font-extrabold pt-2 border-t border-slate-200 dark:border-white/10">
                 <span className="text-slate-900 dark:text-white">

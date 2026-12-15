@@ -34,6 +34,8 @@ interface OrderContextType {
   setDeliveryCoords: (coords: { lat: number; lng: number } | null) => void;
   distanceKm: number | null;
   setDistanceKm: (dist: number | null) => void;
+  transportLevel: string | null;
+  setTransportLevel: (level: string | null) => void;
   deliveryFee: number;
   setDeliveryFee: (fee: number) => void;
   cart: CartItem[];
@@ -64,6 +66,7 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
   const [deliveryZoneId, setDeliveryZoneId] = useState<number | null>(null);
   const [deliveryCoords, setDeliveryCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
+  const [transportLevel, setTransportLevel] = useState<string | null>(null);
   const [deliveryFee, setDeliveryFee] = useState<number>(0);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [isCartDrawerOpen, setIsCartDrawerOpen] = useState<boolean>(false);
@@ -104,6 +107,10 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
       if (savedDist) {
         setDistanceKm(parseFloat(savedDist));
       }
+      const savedLevel = localStorage.getItem("ahasgawwa_transport_level");
+      if (savedLevel) {
+        setTransportLevel(savedLevel);
+      }
       const savedVerified = localStorage.getItem("ahasgawwa_location_verified");
       if (savedVerified) {
         setIsLocationVerified(savedVerified === "true");
@@ -134,12 +141,17 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
       } else {
         localStorage.removeItem("ahasgawwa_distance_km");
       }
+      if (transportLevel) {
+        localStorage.setItem("ahasgawwa_transport_level", transportLevel);
+      } else {
+        localStorage.removeItem("ahasgawwa_transport_level");
+      }
       localStorage.setItem("ahasgawwa_delivery_fee", deliveryFee.toString());
       localStorage.setItem("ahasgawwa_location_verified", isLocationVerified.toString());
     } catch {
       // Ignore storage errors
     }
-  }, [cart, orderType, verifiedLocation, deliveryZoneId, deliveryCoords, distanceKm, deliveryFee, isLocationVerified]);
+  }, [cart, orderType, verifiedLocation, deliveryZoneId, deliveryCoords, distanceKm, transportLevel, deliveryFee, isLocationVerified]);
 
   const addToCart = (product: Product) => {
     if (product.is_available === false) return;
@@ -201,6 +213,8 @@ export function OrderProvider({ children }: { children: React.ReactNode }) {
         setDeliveryCoords,
         distanceKm,
         setDistanceKm,
+        transportLevel,
+        setTransportLevel,
         deliveryFee,
         setDeliveryFee,
         cart,
