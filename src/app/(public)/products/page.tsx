@@ -4,7 +4,6 @@ import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useOrder, Product } from "@/context/OrderContext";
 import { getProductImageUrl } from "@/lib/imageHelper";
-import ProductImageSlider from "@/components/ProductImageSlider";
 
 interface DishGroup {
   key: string;
@@ -252,16 +251,33 @@ export default function ProductsPage() {
                     }`}
                   >
                     <div>
-                      {/* Image Slider for Portion & Packaging Variations */}
-                      <ProductImageSlider
-                        dishName={dish.name}
-                        portionLabel={activePortionProduct.portion}
-                        platedImage={activePortionProduct.img || dish.img}
-                        takeawayImage={activePortionProduct.takeaway_img || dish.takeaway_img}
-                        deliveryImage={activePortionProduct.delivery_img || dish.delivery_img}
-                        isOutOfStock={!isPortionAvailable}
-                        className="relative h-48 overflow-hidden"
-                      />
+                      {/* Image Banner */}
+                      <div className="relative h-48 overflow-hidden bg-slate-900">
+                        <img
+                          src={getProductImageUrl(activePortionProduct.img || dish.img)}
+                          alt={dish.name}
+                          onError={(e) => {
+                            e.currentTarget.src = "http://localhost:5050/productimg/default-food.svg";
+                          }}
+                          className={`w-full h-full object-cover hover:scale-105 transition-transform duration-500 ${
+                            !isPortionAvailable ? "grayscale-60 contrast-90 opacity-80" : ""
+                          }`}
+                        />
+                        {!isPortionAvailable && (
+                          <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center z-20 pointer-events-none gap-1.5 p-4 text-center">
+                            <span className="bg-rose-600 text-white px-3.5 py-1.5 rounded-full font-black text-xs uppercase tracking-widest shadow-2xl border border-white/20 flex items-center gap-1.5">
+                              <i className="fa-solid fa-ban text-[11px]"></i>
+                              <span>Out of Stock</span>
+                            </span>
+                            <span className="text-[11px] text-white/90 font-semibold drop-shadow">
+                              Temporarily unavailable for order
+                            </span>
+                          </div>
+                        )}
+                        <span className="absolute top-3 left-3 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-extrabold text-amber-400 z-10">
+                          {activePortionProduct.portion}
+                        </span>
+                      </div>
 
                       {/* Content & Portion Selector */}
                       <div className="p-4 space-y-3">

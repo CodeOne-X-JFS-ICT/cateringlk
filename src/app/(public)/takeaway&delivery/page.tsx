@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useOrder } from "@/context/OrderContext";
 import MapPinPicker, { calculateDistanceKm, MAX_DELIVERY_RADIUS_KM } from "@/components/MapPinPicker";
 import { getProductImageUrl } from "@/lib/imageHelper";
-import ProductImageSlider from "@/components/ProductImageSlider";
 
 interface DeliveryZoneData {
   id: number;
@@ -608,16 +607,33 @@ export default function RestaurantPage() {
                                   : "border-rose-300/40 dark:border-rose-900/30"
                               }`}
                             >
-                              {/* Image Slider for Portion & Packaging Variations */}
-                              <ProductImageSlider
-                                dishName={dish.name}
-                                portionLabel={dish.portion_label || "Regular"}
-                                platedImage={dish.image_url}
-                                takeawayImage={dish.takeaway_image_url}
-                                deliveryImage={dish.delivery_image_url}
-                                isOutOfStock={!isInStock}
-                                className="relative h-44 overflow-hidden"
-                              />
+                              {/* Product Image */}
+                              <div className="relative h-44 overflow-hidden bg-slate-900">
+                                <img
+                                  src={getProductImageUrl(dish.image_url)}
+                                  alt={dish.name}
+                                  onError={(e) => {
+                                    e.currentTarget.src = "http://localhost:5050/productimg/default-food.svg";
+                                  }}
+                                  className={`w-full h-full object-cover hover:scale-105 transition-transform duration-500 ${
+                                    !isInStock ? "grayscale-60 contrast-90 opacity-80" : ""
+                                  }`}
+                                />
+                                {!isInStock && (
+                                  <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center z-20 pointer-events-none gap-1.5 p-4 text-center">
+                                    <span className="bg-rose-600 text-white px-3.5 py-1.5 rounded-full font-black text-xs uppercase tracking-widest shadow-2xl border border-white/20 flex items-center gap-1.5">
+                                      <i className="fa-solid fa-ban text-[11px]"></i>
+                                      <span>Out of Stock</span>
+                                    </span>
+                                    <span className="text-[11px] text-white/90 font-semibold drop-shadow">
+                                      Temporarily unavailable for order
+                                    </span>
+                                  </div>
+                                )}
+                                <span className="absolute top-3 left-3 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-extrabold text-amber-400 z-10">
+                                  {dish.portion_label || "Regular"}
+                                </span>
+                              </div>
 
                               <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
                                 <div>
