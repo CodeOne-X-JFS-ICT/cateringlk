@@ -66,3 +66,19 @@ export async function apiDelete<T = any>(path: string): Promise<T> {
   if (!json.success) throw new Error(json.message || "Request failed");
   return json;
 }
+
+export async function apiUpload<T = any>(path: string, formData: FormData): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+  const json = await res.json();
+  if (!json.success) throw new Error(json.message || "Upload failed");
+  return json;
+}

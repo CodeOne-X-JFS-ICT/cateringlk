@@ -25,7 +25,7 @@ export default function CartDrawer() {
           <div className="flex justify-between items-center pb-4 border-b border-slate-200 dark:border-white/10">
             <div className="flex items-center gap-2">
               <i className="fa-solid fa-basket-shopping text-[#E36727] text-lg"></i>
-              <h3 className="font-serif font-bold text-xl text-slate-900 dark:text-white">
+              <h3 className="font-serif font-normal uppercase text-xl text-slate-900 dark:text-white">
                 Your Basket
               </h3>
             </div>
@@ -37,7 +37,7 @@ export default function CartDrawer() {
             </button>
           </div>
 
-          <div className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E36727]/10 text-[#E36727] text-[11px] font-bold border border-[#E36727]/20">
+          <div className="mt-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#E36727]/10 text-[#E36727] text-[11px] font-bold border border-[#E36727]/20 font-condensed uppercase tracking-wider">
             <span>
               {orderType === "delivery"
                 ? `🛵 Delivery (${verifiedLocation})`
@@ -63,6 +63,11 @@ export default function CartDrawer() {
                       {item.portion && (
                         <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/10 text-[#E36727] dark:text-amber-400 border border-amber-500/20">
                           {item.portion}
+                        </span>
+                      )}
+                      {item.is_available === false && (
+                        <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                          Out of Stock
                         </span>
                       )}
                     </div>
@@ -108,15 +113,30 @@ export default function CartDrawer() {
             </span>
           </div>
 
-          <Link
-            href="/checkout"
-            onClick={() => setIsCartDrawerOpen(false)}
-            className={`w-full py-3.5 bg-[#E36727] hover:bg-amber-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-2xl shadow-md transition-all cursor-pointer text-center block ${
-              cart.length === 0 ? "pointer-events-none opacity-50" : ""
-            }`}
-          >
-            Proceed to Checkout <i className="fa-solid fa-arrow-right ml-1"></i>
-          </Link>
+          {cart.some((i) => i.is_available === false) ? (
+            <div className="space-y-2">
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-600 dark:text-rose-400 text-xs font-bold text-center flex items-center justify-center gap-1.5">
+                <i className="fa-solid fa-triangle-exclamation"></i>
+                <span>Item in basket is Out of Stock</span>
+              </div>
+              <button
+                disabled
+                className="w-full py-3.5 bg-slate-300 dark:bg-slate-700 text-slate-500 font-medium text-[13px] uppercase tracking-[2px] rounded-2xl cursor-not-allowed text-center block"
+              >
+                Checkout Blocked
+              </button>
+            </div>
+          ) : (
+            <Link
+              href="/checkout"
+              onClick={() => setIsCartDrawerOpen(false)}
+              className={`butn-dark font-condensed w-full py-3.5 bg-[#aa8453] hover:bg-[#987242] text-white font-medium text-[14px] leading-normal uppercase tracking-[3px] rounded-2xl shadow-md transition-all cursor-pointer text-center block ${
+                cart.length === 0 ? "pointer-events-none opacity-50" : ""
+              }`}
+            >
+              Proceed to Checkout <i className="fa-solid fa-arrow-right ml-1"></i>
+            </Link>
+          )}
         </div>
       </div>
     </div>
