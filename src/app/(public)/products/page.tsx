@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useOrder, Product } from "@/context/OrderContext";
+import { getProductImageUrl } from "@/lib/imageHelper";
 
 interface DishGroup {
   key: string;
@@ -10,6 +11,8 @@ interface DishGroup {
   category: string;
   desc: string;
   img: string;
+  takeaway_img?: string;
+  delivery_img?: string;
   portions: Product[];
 }
 
@@ -52,6 +55,9 @@ export default function ProductsPage() {
             price: typeof p.price === "string" ? parseFloat(p.price) : p.price,
             portion: p.portion_label,
             img: p.image_url,
+            takeaway_img: p.takeaway_image_url,
+            delivery_img: p.delivery_image_url,
+            is_available: p.is_available !== false,
           }))
         );
         setFetchedProducts(mappedProducts);
@@ -84,6 +90,8 @@ export default function ProductsPage() {
           category: p.category,
           desc: p.desc,
           img: p.img,
+          takeaway_img: p.takeaway_img,
+          delivery_img: p.delivery_img,
           portions: [],
         });
       }
@@ -121,9 +129,8 @@ export default function ProductsPage() {
           <div className="flex items-center gap-3">
             <span className="w-10 h-10 rounded-2xl bg-[#E36727] text-white flex items-center justify-center text-lg shadow-md shrink-0">
               <i
-                className={`fa-solid ${
-                  orderType === "delivery" ? "fa-motorcycle" : "fa-bag-shopping"
-                }`}
+                className={`fa-solid ${orderType === "delivery" ? "fa-motorcycle" : "fa-bag-shopping"
+                  }`}
               ></i>
             </span>
             <div>
@@ -151,10 +158,10 @@ export default function ProductsPage() {
         {/* Page Headline & Search */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <span className="text-[#E36727] text-xs font-extrabold uppercase tracking-widest bg-[#E36727]/10 px-3.5 py-1 rounded-full border border-[#E36727]/20 inline-block">
+            <span className="text-[#E36727] text-xs font-extrabold uppercase tracking-widest bg-[#E36727]/10 px-3.5 py-1 rounded-full border border-[#E36727]/20 inline-block font-condensed">
               Catering by Ahas Gawwa
             </span>
-            <h1 className="font-serif text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white mt-2">
+            <h1 className="font-serif text-3xl sm:text-4xl font-normal uppercase text-slate-900 dark:text-white mt-2">
               Takeaway & Delivery Menu
             </h1>
           </div>
@@ -180,11 +187,10 @@ export default function ProductsPage() {
             <button
               key={cat.key}
               onClick={() => setActiveCategory(cat.key)}
-              className={`px-5 py-2.5 rounded-2xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
-                activeCategory === cat.key
-                  ? "bg-[#E36727] text-white shadow-md"
-                  : "bg-slate-100 dark:bg-[#26201d] text-slate-700 dark:text-slate-300 hover:text-[#E36727]"
-              }`}
+              className={`px-5 py-2.5 rounded-2xl text-[13px] leading-[15px] font-normal shrink-0 transition-all cursor-pointer font-condensed uppercase tracking-[2.5px] ${activeCategory === cat.key
+                  ? "bg-[#aa8453] text-white shadow-md"
+                  : "bg-slate-100 dark:bg-[#26201d] text-slate-700 dark:text-slate-300 hover:text-[#aa8453]"
+                }`}
             >
               {cat.label}
             </button>
@@ -212,7 +218,7 @@ export default function ProductsPage() {
               <button
                 type="button"
                 onClick={fetchProducts}
-                className="px-6 py-3 bg-[#E36727] hover:bg-amber-600 text-white font-extrabold text-xs uppercase tracking-wider rounded-2xl shadow-lg transition-all cursor-pointer transform hover:scale-105 active:scale-95"
+                className="butn-dark font-condensed px-6 py-3 bg-[#aa8453] hover:bg-[#987242] text-white font-medium text-[14px] leading-normal uppercase tracking-[3px] rounded-2xl shadow-lg transition-all cursor-pointer transform hover:scale-105 active:scale-95"
               >
                 <i className="fa-solid fa-arrows-rotate mr-2"></i> Try Again
               </button>
@@ -231,23 +237,44 @@ export default function ProductsPage() {
                   dish.portions.find((p) => p.id === selectedPortions[dish.key]) ||
                   dish.portions[0];
 
+                const isPortionAvailable = activePortionProduct.is_available !== false;
                 const cartItem = cart.find((item) => item.id === activePortionProduct.id);
                 const qty = cartItem ? cartItem.qty : 0;
 
                 return (
                   <div
                     key={dish.key}
-                    className="bg-[#FFFBF8] dark:bg-[#1a1614] border border-slate-200 dark:border-white/10 rounded-3xl overflow-hidden shadow-md hover:border-[#E36727] transition-all flex flex-col justify-between"
+                    className={`bg-[#FFFBF8] dark:bg-[#1a1614] border rounded-3xl overflow-hidden shadow-md transition-all flex flex-col justify-between ${
+                      isPortionAvailable
+                        ? "border-slate-200 dark:border-white/10 hover:border-[#E36727]"
+                        : "border-rose-300/40 dark:border-rose-900/30"
+                    }`}
                   >
                     <div>
                       {/* Image Banner */}
-                      <div className="relative h-44 overflow-hidden">
+                      <div className="relative h-48 overflow-hidden bg-slate-900">
                         <img
-                          src={dish.img}
+                          src={getProductImageUrl(activePortionProduct.img || dish.img)}
                           alt={dish.name}
-                          className="w-full h-full object-cover hover:scale-105 transition-transform duration-500"
+                          onError={(e) => {
+                            e.currentTarget.src = "http://localhost:5050/productimg/default-food.svg";
+                          }}
+                          className={`w-full h-full object-cover hover:scale-105 transition-transform duration-500 ${
+                            !isPortionAvailable ? "grayscale-60 contrast-90 opacity-80" : ""
+                          }`}
                         />
-                        <span className="absolute top-3 left-3 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-extrabold text-amber-400">
+                        {!isPortionAvailable && (
+                          <div className="absolute inset-0 bg-black/60 backdrop-blur-[2px] flex flex-col items-center justify-center z-20 pointer-events-none gap-1.5 p-4 text-center">
+                            <span className="bg-rose-600 text-white px-3.5 py-1.5 rounded-full font-black text-xs uppercase tracking-widest shadow-2xl border border-white/20 flex items-center gap-1.5">
+                              <i className="fa-solid fa-ban text-[11px]"></i>
+                              <span>Out of Stock</span>
+                            </span>
+                            <span className="text-[11px] text-white/90 font-semibold drop-shadow">
+                              Temporarily unavailable for order
+                            </span>
+                          </div>
+                        )}
+                        <span className="absolute top-3 left-3 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-full text-[10px] font-extrabold text-amber-400 z-10">
                           {activePortionProduct.portion}
                         </span>
                       </div>
@@ -255,9 +282,16 @@ export default function ProductsPage() {
                       {/* Content & Portion Selector */}
                       <div className="p-4 space-y-3">
                         <div>
-                          <h3 className="font-serif font-bold text-base text-slate-900 dark:text-white">
-                            {dish.name}
-                          </h3>
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-serif font-bold text-base text-slate-900 dark:text-white">
+                              {dish.name}
+                            </h3>
+                            {!isPortionAvailable && (
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30 shrink-0">
+                                Out of Stock
+                              </span>
+                            )}
+                          </div>
                           <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed mt-1">
                             {dish.desc}
                           </p>
@@ -273,6 +307,8 @@ export default function ProductsPage() {
                               {dish.portions.map((portionItem) => {
                                 const isSelected =
                                   portionItem.id === activePortionProduct.id;
+                                const itemInStock = portionItem.is_available !== false;
+
                                 return (
                                   <button
                                     key={portionItem.id}
@@ -283,13 +319,28 @@ export default function ProductsPage() {
                                         [dish.key]: portionItem.id,
                                       }))
                                     }
-                                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
+                                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer border flex items-center gap-1.5 ${
                                       isSelected
-                                        ? "bg-[#E36727] text-white border-[#E36727] shadow-xs"
-                                        : "bg-slate-100 dark:bg-[#26201d] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-[#E36727]/50"
+                                        ? itemInStock
+                                          ? "bg-[#E36727] text-white border-[#E36727] shadow-xs"
+                                          : "bg-rose-600 text-white border-rose-600 shadow-xs"
+                                        : itemInStock
+                                        ? "bg-slate-100 dark:bg-[#26201d] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-white/10 hover:border-[#E36727]/50"
+                                        : "bg-slate-100/60 dark:bg-[#1f1917] text-slate-400 dark:text-slate-500 border-dashed border-slate-300 dark:border-slate-800"
                                     }`}
                                   >
-                                    {portionItem.portion}
+                                    <span className={!itemInStock && !isSelected ? "line-through opacity-75" : ""}>
+                                      {portionItem.portion}
+                                    </span>
+                                    {!itemInStock && (
+                                      <span
+                                        className={`text-[9px] font-black uppercase px-1 py-0.2 rounded ${
+                                          isSelected ? "bg-black/30 text-white" : "text-rose-500 bg-rose-500/10"
+                                        }`}
+                                      >
+                                        Sold Out
+                                      </span>
+                                    )}
                                   </button>
                                 );
                               })}
@@ -302,15 +353,32 @@ export default function ProductsPage() {
                     {/* Bottom Action Bar */}
                     <div className="p-4 pt-3 flex justify-between items-center border-t border-slate-200 dark:border-white/5 bg-slate-50/50 dark:bg-black/10">
                       <div>
-                        <div className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
-                          {activePortionProduct.portion}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400">
+                            {activePortionProduct.portion}
+                          </span>
+                          {!isPortionAvailable && (
+                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                              Unavailable
+                            </span>
+                          )}
                         </div>
-                        <div className="font-serif font-extrabold text-base text-[#E36727]">
+                        <div className={`font-serif font-extrabold text-base ${isPortionAvailable ? "text-[#E36727]" : "text-slate-400"}`}>
                           LKR {activePortionProduct.price.toLocaleString()}
                         </div>
                       </div>
 
-                      {qty > 0 ? (
+                      {!isPortionAvailable ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="px-4 py-2 bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 font-bold text-xs rounded-xl shadow-none cursor-not-allowed flex items-center gap-1.5 border border-slate-300/40 dark:border-slate-700/40 select-none"
+                          title="This portion is currently out of stock"
+                        >
+                          <i className="fa-solid fa-ban text-[11px] text-rose-500"></i>
+                          <span>Sold Out</span>
+                        </button>
+                      ) : qty > 0 ? (
                         <div className="flex items-center gap-2 bg-[#E36727]/10 border border-[#E36727]/30 px-2 py-1 rounded-xl text-xs">
                           <button
                             onClick={() => updateQty(activePortionProduct.id, -1)}
